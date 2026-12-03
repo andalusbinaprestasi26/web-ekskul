@@ -13,6 +13,7 @@ const VIEW_META = {
 };
 
 let modulesInitialized = false;
+let loginMode = 'pelatih';
 
 function switchView(viewId) {
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewId));
@@ -26,9 +27,37 @@ function switchView(viewId) {
   $('pageTitle').textContent = title;
   $('pageSubtitle').textContent = subtitle;
 
-  // Tutup sidebar di mobile
   $('sidebar').classList.remove('open');
   $('sidebarBackdrop').classList.add('hidden');
+}
+
+async function muatDaftarPelatihLogin() {
+  const selectEl = $('loginPilihPelatih');
+  if (!selectEl) return;
+
+  const { data, error } = await supabase.rpc('daftar_pelatih_login');
+  if (error || !data || data.length === 0) {
+    selectEl.innerHTML = '<option value="">Daftar pelatih belum tersedia</option>';
+    return;
+  }
+
+  selectEl.innerHTML = '<option value="">-- Pilih Nama Anda --</option>' +
+    data.map((p) => `<option value="${escapeHtml(p.email)}">${escapeHtml(p.nama_lengkap)}</option>`).join('');
+}
+
+function setLoginMode(mode) {
+  loginMode = mode;
+  const isPelatih = mode === 'pelatih';
+
+  document.querySelectorAll('[data-login-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.loginMode === mode);
+  });
+
+  $('wrapLoginPelatih').classList.toggle('hidden', !isPelatih);
+  $('wrapLoginAdmin').classList.toggle('hidden', isPelatih);
+  $('loginPilihPelatih').required = isPelatih;
+  $('loginEmail').required = !isPelatih;
+  $('loginError').classList.add('hidden');
 }
 
 async function muatDashboardKPI() {
@@ -134,7 +163,14 @@ async function masukKeAplikasi(user) {
 function tampilkanLogin() {
   $('loginSection').classList.remove('hidden');
   $('appSection').classList.add('hidden');
+  setLoginMode('pelatih');
+  muatDaftarPelatihLogin();
 }
+
+// Event Listener Switch Mode Login
+document.querySelectorAll('[data-login-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => setLoginMode(btn.dataset.loginMode));
+});
 
 // Event Listener Navigasi & Global
 document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -170,11 +206,24 @@ $('loginForm').addEventListener('submit', async (e) => {
   const btn = $('btnLogin');
   const errEl = $('loginError');
   errEl.classList.add('hidden');
+
+  const email = loginMode === 'pelatih'
+    ? $('loginPilihPelatih').value
+    : $('loginEmail').value.trim();
+
+  if (!email) {
+    errEl.textContent = loginMode === 'pelatih'
+      ? 'Silakan pilih nama pelatih terlebih dahulu.'
+      : 'Silakan masukkan email admin.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
   btn.disabled = true;
   btn.textContent = 'Memeriksa akun...';
 
   const { data, error } = await supabase.auth.signInWithPassword({
-    email: $('loginEmail').value.trim(),
+    email,
     password: $('loginPassword').value
   });
 
@@ -182,7 +231,9 @@ $('loginForm').addEventListener('submit', async (e) => {
   btn.textContent = 'Masuk ke Portal';
 
   if (error) {
-    errEl.textContent = 'Email atau kata sandi salah.';
+    errEl.textContent = loginMode === 'pelatih'
+      ? 'Kata sandi salah. Silakan coba lagi.'
+      : 'Email atau kata sandi salah.';
     errEl.classList.remove('hidden');
     return;
   }
