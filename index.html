@@ -3,231 +3,773 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sistem Presensi & Jurnal Ekstrakurikuler</title>
+  <title>Portal Ekstrakurikuler & Bina Prestasi — Al-Andalus</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <!-- Library Ekspor Excel (.xlsx) -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
 
-  <!-- HALAMAN LOGIN -->
+  <!-- ==================== HALAMAN LOGIN ==================== -->
   <section id="loginSection" class="auth-wrapper">
     <div class="auth-card">
-      <h1>Portal Ekstrakurikuler</h1>
-      <p class="muted">Presensi Siswa & Jurnal Kegiatan Pelatih</p>
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <h1>Bina Prestasi & Ekskul</h1>
+      <p class="muted">Pesantren Islam Internasional Al-Andalus</p>
+
       <form id="loginForm">
         <div class="form-group">
-          <label for="loginEmail">Email</label>
-          <input type="email" id="loginEmail" placeholder="nama@sekolah.sch.id" required />
+          <label for="loginEmail">Email Akun</label>
+          <input type="email" id="loginEmail" placeholder="nama@andalus.sch.id" required />
         </div>
         <div class="form-group">
-          <label for="loginPassword">Password</label>
-          <input type="password" id="loginPassword" placeholder="••••••••" required />
+          <label for="loginPassword">Kata Sandi</label>
+          <input type="password" id="loginPassword" placeholder="Masukkan kata sandi" required />
         </div>
-        <button type="submit" id="btnLogin" class="btn btn-primary btn-block">Masuk</button>
+        <button type="submit" id="btnLogin" class="btn btn-primary btn-lg btn-block">Masuk ke Portal</button>
         <p id="loginError" class="error-text hidden"></p>
       </form>
+
+      <div class="auth-footer">
+        <a href="daftar.html" class="link-inline">Formulir Pendaftaran / Angket Minat Santri →</a>
+      </div>
     </div>
   </section>
 
-  <!-- APLIKASI UTAMA (SETELAH LOGIN) -->
-  <div id="appSection" class="hidden">
-    <header class="topbar">
-      <div>
-        <strong class="brand">Portal Ekstrakurikuler</strong>
-        <div class="user-meta">
-          <span id="userNameDisplay">-</span>
-          <span id="userRoleBadge" class="badge">pelatih</span>
+  <!-- ==================== APLIKASI UTAMA ==================== -->
+  <div id="appSection" class="app-shell hidden">
+
+    <!-- Backdrop Mobile Sidebar -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- SIDEBAR NAVIGASI -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-group">
+          <div class="brand-icon-sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">Bina Prestasi</div>
+            <div class="brand-sub">Portal Ekstrakurikuler</div>
+          </div>
+        </div>
+        <button id="btnCloseSidebar" class="icon-btn mobile-only" aria-label="Tutup menu">✕</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-label">Menu Utama</div>
+        <button class="nav-item active" data-view="viewDashboard">
+          <span class="nav-ico">📊</span><span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="viewInputJurnal">
+          <span class="nav-ico">✍️</span><span>Input Presensi & Jurnal</span>
+        </button>
+        <button class="nav-item" data-view="viewRiwayat">
+          <span class="nav-ico">🗂️</span><span>Riwayat & Rekap</span>
+        </button>
+
+        <div class="nav-label">Administrasi & Lomba</div>
+        <button class="nav-item" data-view="viewJadwal">
+          <span class="nav-ico">📅</span><span>Jadwal & Master Data</span>
+        </button>
+        <button class="nav-item admin-only hidden" data-view="viewPendaftaran">
+          <span class="nav-ico">📝</span><span>Pendaftaran Santri</span>
+          <span id="badgePendingDaftar" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="viewBinaPrestasi">
+          <span class="nav-ico">🏆</span><span>Lomba & Prestasi</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="daftar.html" target="_blank" class="btn btn-soft btn-sm btn-block" style="margin-bottom:8px;">
+          Buka Form Santri ↗
+        </a>
+        <div class="user-card">
+          <div class="user-avatar" id="userAvatarInitial">A</div>
+          <div class="user-info">
+            <div id="userNameDisplay" class="user-name">-</div>
+            <span id="userRoleBadge" class="role-pill">pelatih</span>
+          </div>
+          <button id="btnLogout" class="icon-btn" title="Keluar" aria-label="Keluar">⏻</button>
         </div>
       </div>
-      <button id="btnLogout" class="btn btn-outline btn-sm">Keluar</button>
-    </header>
+    </aside>
 
-    <nav class="tabs">
-      <button class="tab-btn active" data-tab="tabInput">Input Jurnal & Presensi</button>
-      <button class="tab-btn" data-tab="tabRiwayat">Riwayat & Rekap</button>
-      <button class="tab-btn admin-only hidden" data-tab="tabAdmin">Kelola Data</button>
-    </nav>
+    <!-- AREA KONTEN -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btnOpenSidebar" class="icon-btn mobile-only" aria-label="Buka menu">☰</button>
+          <div>
+            <h1 id="pageTitle" class="page-title">Dashboard</h1>
+            <p id="pageSubtitle" class="muted">Ringkasan operasional ekstrakurikuler & bina prestasi</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button id="btnCopyDaftarLink" class="btn btn-ghost btn-sm" title="Salin link formulir pendaftaran santri">
+            🔗 Link Form Santri
+          </button>
+        </div>
+      </header>
 
-    <main class="container">
+      <main class="content-area">
 
-      <!-- TAB 1: INPUT JURNAL & PRESENSI -->
-      <section id="tabInput" class="tab-content active">
-        <div class="card">
-          <h2>Form Jurnal & Presensi Latihan</h2>
+        <!-- ==================== VIEW 1: DASHBOARD ==================== -->
+        <section id="viewDashboard" class="view-section active">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <span class="stat-label">Ekskul Aktif</span>
+              <strong id="kpiEkskul" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card stat-teal">
+              <span class="stat-label">Total Santri</span>
+              <strong id="kpiSantri" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card stat-green">
+              <span class="stat-label">Rata-rata Hadir (Bulan Ini)</span>
+              <strong id="kpiHadir" class="stat-value">0%</strong>
+            </div>
+            <div class="stat-card stat-amber">
+              <span class="stat-label">Jurnal Menunggu</span>
+              <strong id="kpiMenunggu" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card stat-blue">
+              <span class="stat-label">Program Lomba</span>
+              <strong id="kpiLomba" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card stat-purple">
+              <span class="stat-label">Prestasi Tercatat</span>
+              <strong id="kpiPrestasi" class="stat-value">0</strong>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Aksi Cepat</h2>
+                  <p class="muted">Pintasan menu operasional harian</p>
+                </div>
+              </div>
+              <div class="quick-actions">
+                <button class="quick-btn" data-goto="viewInputJurnal">
+                  <span>✍️</span>
+                  <div><strong>Input Jurnal & Presensi</strong><small>Catat sesi, foto GPS & TTD</small></div>
+                </button>
+                <button class="quick-btn" data-goto="viewRiwayat">
+                  <span>🖨️</span>
+                  <div><strong>Cetak Jurnal & Absensi</strong><small>Format AIS-FRM-DPA.03.04 & 03.06</small></div>
+                </button>
+                <button class="quick-btn" data-goto="viewJadwal">
+                  <span>📅</span>
+                  <div><strong>Lihat & Cetak Jadwal</strong><small>Format AIS-FRM-DPA.03.02</small></div>
+                </button>
+                <button class="quick-btn" data-goto="viewBinaPrestasi">
+                  <span>🏆</span>
+                  <div><strong>Program Lomba & Prestasi</strong><small>Format AIS-FRM-DPA.03.07 & 03.08</small></div>
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Jurnal Terbaru</h2>
+                  <p class="muted">5 sesi latihan terakhir yang diinput</p>
+                </div>
+                <button class="btn btn-soft btn-sm" data-goto="viewRiwayat">Lihat Semua</button>
+              </div>
+              <div id="dashRecentJurnal" class="mini-list">
+                <p class="empty-state">Memuat data...</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 2: INPUT JURNAL & PRESENSI ==================== -->
+        <section id="viewInputJurnal" class="view-section hidden">
           <form id="jurnalForm">
-            <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Informasi Pertemuan (AIS-FRM-DPA.03.04 & 03.06)</h2>
+                  <p class="muted">Nomor pertemuan otomatis mengikuti riwayat terakhir cabang ekskul.</p>
+                </div>
+                <span class="doc-code-pill">03.04 • 03.06</span>
+              </div>
+
+              <div class="grid-3">
+                <div class="form-group">
+                  <label for="inputEkskul">Cabang Ekstrakurikuler *</label>
+                  <select id="inputEkskul" required>
+                    <option value="">-- Pilih Ekskul --</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="inputTanggal">Hari / Tanggal *</label>
+                  <input type="date" id="inputTanggal" required />
+                </div>
+                <div class="form-group">
+                  <label for="inputJam">Jam Pelaksanaan *</label>
+                  <input type="text" id="inputJam" placeholder="15.30 - 17.00 WIB" required />
+                </div>
+              </div>
+
+              <div class="grid-4">
+                <div class="form-group">
+                  <label for="inputPertemuanKe">Pertemuan ke- *</label>
+                  <input type="number" id="inputPertemuanKe" min="1" value="1" required />
+                </div>
+                <div class="form-group">
+                  <label for="inputPesantren">Unit Pesantren</label>
+                  <select id="inputPesantren">
+                    <option value="Putra">Al-Andalus Putra</option>
+                    <option value="Putri">Al-Andalus Putri</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="inputJenjang">Jenjang</label>
+                  <select id="inputJenjang">
+                    <option value="SMA">SMA</option>
+                    <option value="SMP">SMP</option>
+                    <option value="SMP & SMA">SMP & SMA</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="inputSemester">Semester</label>
+                  <select id="inputSemester">
+                    <option value="Ganjil">Ganjil</option>
+                    <option value="Genap">Genap</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="form-group">
+                  <label for="inputTahunPelajaran">Tahun Pelajaran</label>
+                  <input type="text" id="inputTahunPelajaran" value="2026/2027" required />
+                </div>
+                <div class="form-group">
+                  <label for="inputKD">Kompetensi Dasar</label>
+                  <input type="text" id="inputKD" placeholder="Contoh: Memahami teknik dasar & kerja sama tim" />
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="form-group">
+                  <label for="inputMateri">Materi Latihan *</label>
+                  <input type="text" id="inputMateri" placeholder="Contoh: Passing bawah, servis atas, & simulasi game" required />
+                </div>
+                <div class="form-group">
+                  <label for="inputKegiatan">Uraian Kegiatan *</label>
+                  <input type="text" id="inputKegiatan" placeholder="Contoh: Pemanasan, drill berpasangan, evaluasi tim" required />
+                </div>
+              </div>
+
+              <div class="form-group mb-0">
+                <label for="inputCatatan">Keterangan / Evaluasi (Opsional)</label>
+                <textarea id="inputCatatan" rows="2" placeholder="Kendala sarana, perkembangan santri, atau catatan tambahan"></textarea>
+              </div>
+            </div>
+
+            <!-- Kartu Foto GPS -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Dokumentasi Foto Berstempel GPS & Waktu</h2>
+                  <p class="muted">Lokasi, koordinat, dan jam WIB ditempel otomatis ke foto sebelum diunggah ke Drive.</p>
+                </div>
+                <button type="button" id="btnRefreshGps" class="btn btn-soft btn-sm">📍 Perbarui GPS</button>
+              </div>
+
+              <div id="gpsBadge" class="gps-banner gps-loading">
+                <span class="gps-dot"></span>
+                <span id="gpsText">Mendeteksi lokasi GPS perangkat...</span>
+              </div>
+
+              <label for="inputFoto" class="upload-zone">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                  <circle cx="12" cy="13" r="4"/>
+                </svg>
+                <strong>Ambil Foto Kamera / Pilih dari Galeri</strong>
+                <span id="fotoStatusText" class="muted">Otomatis dikompres & diberi stempel lokasi + waktu WIB</span>
+                <input type="file" id="inputFoto" accept="image/*" required />
+              </label>
+
+              <div id="fotoPreviewWrap" class="preview-wrap hidden">
+                <img id="fotoPreview" class="foto-preview" alt="Pratinjau foto berstempel" />
+                <div class="preview-caption">Hasil akhir foto yang akan tersimpan di Google Drive</div>
+              </div>
+            </div>
+
+            <!-- Kartu Presensi Santri -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Presensi Santri Peserta</h2>
+                  <p id="jumlahSiswaInfo" class="muted">Pilih cabang ekskul untuk menampilkan daftar peserta</p>
+                </div>
+                <div class="inline-actions">
+                  <span id="livePersenBadge" class="badge badge-disetujui hidden">Hadir: 0%</span>
+                  <button type="button" id="btnHadirSemua" class="btn btn-soft btn-sm hidden">✓ Hadir Semua</button>
+                </div>
+              </div>
+              <div id="daftarPresensiSiswa" class="presensi-list">
+                <p class="empty-state">Belum ada peserta yang dimuat.</p>
+              </div>
+            </div>
+
+            <!-- Kartu Tanda Tangan Pelatih -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Tanda Tangan Pembina / Pelatih</h2>
+                  <p class="muted">Wajib dibubuhkan di setiap sesi sebagai bukti pengesahan jurnal.</p>
+                </div>
+                <button type="button" id="btnClearTtd" class="btn btn-ghost btn-sm">Hapus TTD</button>
+              </div>
+
+              <div class="ttd-box">
+                <canvas id="ttdCanvas" width="600" height="200"></canvas>
+                <div id="ttdHint" class="ttd-placeholder">Goreskan tanda tangan pembina di sini</div>
+              </div>
+            </div>
+
+            <button type="submit" id="btnSimpanJurnal" class="btn btn-primary btn-lg btn-block shadow-btn">
+              Simpan Jurnal, Presensi & Tanda Tangan
+            </button>
+          </form>
+        </section>
+
+        <!-- ==================== VIEW 3: RIWAYAT, REKAP & CETAK ==================== -->
+        <section id="viewRiwayat" class="view-section hidden">
+          <div class="card">
+            <div class="filter-bar">
               <div class="form-group">
-                <label for="inputEkskul">Cabang Ekstrakurikuler</label>
-                <select id="inputEkskul" required>
-                  <option value="">-- Pilih Ekskul --</option>
+                <label for="filterBulan">Periode Bulan</label>
+                <input type="month" id="filterBulan" />
+              </div>
+              <div class="form-group">
+                <label for="filterEkskul">Cabang Ekskul</label>
+                <select id="filterEkskul">
+                  <option value="">Semua Ekskul</option>
                 </select>
               </div>
               <div class="form-group">
-                <label for="inputTanggal">Tanggal Latihan</label>
-                <input type="date" id="inputTanggal" required />
+                <label for="filterStatusJurnal">Status</label>
+                <select id="filterStatusJurnal">
+                  <option value="">Semua Status</option>
+                  <option value="menunggu">Menunggu</option>
+                  <option value="disetujui">Disetujui</option>
+                  <option value="ditolak">Ditolak</option>
+                </select>
+              </div>
+              <div class="filter-actions">
+                <button id="btnMuatRiwayat" class="btn btn-primary">Terapkan</button>
+                <button id="btnCetakJurnal0306" class="btn btn-soft">🖨️ Cetak Form 03.06</button>
+                <button id="btnExportExcel" class="btn btn-success admin-only hidden">📥 Excel</button>
               </div>
             </div>
+          </div>
 
-            <div class="form-group">
-              <label for="inputMateri">Materi Latihan</label>
-              <input type="text" id="inputMateri" placeholder="Contoh: Latihan teknik dasar passing & strategi" required />
+          <div id="rekapPelatihCard" class="card admin-only hidden">
+            <div class="card-head">
+              <div>
+                <h2>Rekap Kehadiran Pelatih (Dasar Pengajuan Honor)</h2>
+                <p class="muted">Rekap otomatis berdasarkan periode & filter yang dipilih.</p>
+              </div>
             </div>
-
-            <div class="form-group">
-              <label for="inputCatatan">Catatan / Kendala (Opsional)</label>
-              <textarea id="inputCatatan" rows="2" placeholder="Catatan perkembangan siswa atau kondisi lapangan"></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="inputFoto">Foto Dokumentasi (Otomatis dikompres)</label>
-              <input type="file" id="inputFoto" accept="image/*" required />
-              <img id="fotoPreview" class="foto-preview hidden" alt="Pratinjau foto" />
-            </div>
-
-            <div class="presensi-header">
-              <h3>Daftar Presensi Siswa</h3>
-              <span id="jumlahSiswaInfo" class="muted">Pilih ekskul terlebih dahulu</span>
-            </div>
-            <div id="daftarPresensiSiswa" class="presensi-list">
-              <p class="empty-state">Belum ada siswa yang dimuat.</p>
-            </div>
-
-            <button type="submit" id="btnSimpanJurnal" class="btn btn-primary btn-block">
-              Simpan Jurnal & Presensi
-            </button>
-          </form>
-        </div>
-      </section>
-
-      <!-- TAB 2: RIWAYAT, VALIDASI & REKAP -->
-      <section id="tabRiwayat" class="tab-content hidden">
-        <div class="card">
-          <div class="filter-bar">
-            <div class="form-group">
-              <label for="filterBulan">Bulan</label>
-              <input type="month" id="filterBulan" />
-            </div>
-            <div class="form-group">
-              <label for="filterEkskul">Ekstrakurikuler</label>
-              <select id="filterEkskul">
-                <option value="">Semua Ekskul</option>
-              </select>
-            </div>
-            <div class="filter-actions">
-              <button id="btnMuatRiwayat" class="btn btn-primary">Tampilkan</button>
-              <button id="btnExportExcel" class="btn btn-success admin-only hidden">Unduh Excel</button>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Nama Pelatih</th>
+                    <th>Ekstrakurikuler</th>
+                    <th>Disetujui</th>
+                    <th>Menunggu</th>
+                    <th>Ditolak</th>
+                    <th>Total Sesi</th>
+                  </tr>
+                </thead>
+                <tbody id="rekapPelatihBody"></tbody>
+              </table>
             </div>
           </div>
-        </div>
 
-        <!-- Rekap Pertemuan Pelatih (Khusus Admin) -->
-        <div id="rekapPelatihCard" class="card admin-only hidden">
-          <h3>Rekap Sesi Pelatih (Bulan Terpilih)</h3>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Nama Pelatih</th>
-                  <th>Ekstrakurikuler</th>
-                  <th>Disetujui</th>
-                  <th>Menunggu</th>
-                  <th>Total Input</th>
-                </tr>
-              </thead>
-              <tbody id="rekapPelatihBody"></tbody>
-            </table>
-          </div>
-        </div>
+          <div id="daftarRiwayatJurnal" class="riwayat-grid"></div>
+        </section>
 
-        <!-- Daftar Riwayat Jurnal -->
-        <div id="daftarRiwayatJurnal" class="riwayat-grid"></div>
-      </section>
-
-      <!-- TAB 3: KELOLA MASTER DATA (KHUSUS ADMIN) -->
-      <section id="tabAdmin" class="tab-content hidden admin-only">
-        <div class="grid-2">
-          <!-- Tambah Ekskul -->
+        <!-- ==================== VIEW 4: JADWAL & MASTER DATA ==================== -->
+        <section id="viewJadwal" class="view-section hidden">
           <div class="card">
-            <h3>Tambah Cabang Ekskul</h3>
-            <form id="formTambahEkskul">
-              <div class="form-group">
-                <label>Nama Ekskul</label>
-                <input type="text" id="adminNamaEkskul" placeholder="Contoh: Futsal" required />
+            <div class="card-head">
+              <div>
+                <h2>Jadwal Kegiatan Ekstrakurikuler (AIS-FRM-DPA.03.02)</h2>
+                <p class="muted">Daftar resmi cabang ekstrakurikuler, jadwal latihan, tempat, dan pelatih.</p>
               </div>
-              <div class="form-group">
-                <label>Hari & Jam Latihan</label>
-                <input type="text" id="adminJadwalEkskul" placeholder="Contoh: Selasa, 15.30 - 17.00" />
+              <div class="inline-actions">
+                <select id="filterJadwalPesantren" style="width:auto;">
+                  <option value="">Semua Unit</option>
+                  <option value="Putra">Putra</option>
+                  <option value="Putri">Putri</option>
+                </select>
+                <button id="btnCetakJadwal0302" class="btn btn-soft btn-sm">🖨️ Cetak Form 03.02</button>
               </div>
-              <div class="form-group">
-                <label>Lokasi</label>
-                <input type="text" id="adminLokasiEkskul" placeholder="Contoh: Lapangan Utama" />
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">Simpan Ekskul</button>
-            </form>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>No</th>
+                    <th>Hari</th>
+                    <th>Program</th>
+                    <th>Kegiatan Ekskul</th>
+                    <th>Kelas</th>
+                    <th>Nama Pelatih</th>
+                    <th>Tempat</th>
+                    <th>Waktu</th>
+                    <th class="admin-only hidden">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tabelJadwalBody"></tbody>
+              </table>
+            </div>
           </div>
 
-          <!-- Tugaskan Pelatih ke Ekskul -->
+          <!-- Panel Kelola Master Data (Khusus Admin) -->
+          <div class="admin-only hidden">
+            <div class="grid-2">
+              <div class="card">
+                <h3>Tambah Cabang & Jadwal Ekskul</h3>
+                <form id="formTambahEkskul">
+                  <div class="grid-2">
+                    <div class="form-group">
+                      <label>Unit Pesantren</label>
+                      <select id="adminPesantrenEkskul">
+                        <option value="Putra">Putra</option>
+                        <option value="Putri">Putri</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label>Program Ekskul</label>
+                      <input type="text" id="adminProgramEkskul" placeholder="Olahraga / Sains / Seni" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Nama Kegiatan Ekstrakurikuler *</label>
+                    <input type="text" id="adminNamaEkskul" placeholder="Contoh: Bola Voli" required />
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-group">
+                      <label>Hari Latihan</label>
+                      <input type="text" id="adminHariEkskul" placeholder="Contoh: Rabu" />
+                    </div>
+                    <div class="form-group">
+                      <label>Waktu</label>
+                      <input type="text" id="adminJamEkskul" placeholder="15.30 - 17.00" />
+                    </div>
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-group">
+                      <label>Target Kelas</label>
+                      <input type="text" id="adminKelasEkskul" placeholder="VII - XII" />
+                    </div>
+                    <div class="form-group">
+                      <label>Tempat</label>
+                      <input type="text" id="adminLokasiEkskul" placeholder="Lapangan Utama" />
+                    </div>
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-group">
+                      <label>Semester</label>
+                      <select id="adminSemesterEkskul">
+                        <option value="Ganjil">Ganjil</option>
+                        <option value="Genap">Genap</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label>Tahun Pelajaran</label>
+                      <input type="text" id="adminTahunEkskul" value="2026/2027" />
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-block">Simpan Jadwal Ekskul</button>
+                </form>
+              </div>
+
+              <div class="card">
+                <h3>Tugaskan Pelatih ke Ekskul</h3>
+                <form id="formTugaskanPelatih">
+                  <div class="form-group">
+                    <label>Pilih Akun Pelatih</label>
+                    <select id="adminPilihPelatih" required></select>
+                  </div>
+                  <div class="form-group">
+                    <label>Pilih Cabang Ekskul</label>
+                    <select id="adminPilihEkskulPelatih" required></select>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-block">Simpan Penugasan Pelatih</button>
+                  <p class="muted small-note">Buat akun login baru di Supabase → Authentication → Users, lalu pasangkan di sini.</p>
+                </form>
+
+                <hr class="divider" />
+
+                <h3>Daftarkan Santri ke Ekskul</h3>
+                <form id="formTambahAnggota">
+                  <div class="form-group">
+                    <label>Pilih Santri</label>
+                    <select id="adminPilihSiswa" required></select>
+                  </div>
+                  <div class="form-group">
+                    <label>Pilih Cabang Ekskul</label>
+                    <select id="adminPilihEkskulSiswa" required></select>
+                  </div>
+                  <button type="submit" class="btn btn-soft btn-block">Tambahkan ke Daftar Peserta</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <h3>Tambah Santri Satuan</h3>
+                <form id="formTambahSiswa">
+                  <div class="form-group">
+                    <label>NIS (Opsional)</label>
+                    <input type="text" id="adminNisSiswa" placeholder="Contoh: 2026001" />
+                  </div>
+                  <div class="form-group">
+                    <label>Nama Lengkap Santri *</label>
+                    <input type="text" id="adminNamaSiswa" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Kelas *</label>
+                    <input type="text" id="adminKelasSiswa" placeholder="Contoh: X-A" required />
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-block">Simpan Data Santri</button>
+                </form>
+              </div>
+
+              <div class="card">
+                <h3>Import Massal Santri dari Excel (.xlsx / .csv)</h3>
+                <p class="muted" style="margin-bottom:12px;">
+                  Siapkan file Excel dengan judul kolom: <strong>NIS</strong>, <strong>Nama</strong>, <strong>Kelas</strong>, dan opsional <strong>Ekskul</strong> (harus sesuai nama ekskul).
+                </p>
+                <div class="form-group">
+                  <input type="file" id="inputImportExcel" accept=".xlsx,.xls,.csv" />
+                </div>
+                <div class="inline-actions">
+                  <button type="button" id="btnDownloadTemplateSiswa" class="btn btn-ghost btn-sm">📥 Unduh Template Excel</button>
+                  <button type="button" id="btnProsesImportSiswa" class="btn btn-success btn-sm">⬆️ Mulai Import</button>
+                </div>
+                <p id="importStatusText" class="muted small-note"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 5: PENDAFTARAN & ANGKET MINAT (ADMIN) ==================== -->
+        <section id="viewPendaftaran" class="view-section hidden admin-only">
           <div class="card">
-            <h3>Tugaskan Pelatih ke Ekskul</h3>
-            <form id="formTugaskanPelatih">
-              <div class="form-group">
-                <label>Pilih Pelatih</label>
-                <select id="adminPilihPelatih" required></select>
+            <div class="card-head">
+              <div>
+                <h2>Pendaftaran & Angket Minat Santri (03.01 & 03.03)</h2>
+                <p class="muted">Menyetujui pendaftar otomatis memasukkan santri ke master data & daftar presensi ekskul pilihannya.</p>
               </div>
-              <div class="form-group">
-                <label>Pilih Ekskul</label>
-                <select id="adminPilihEkskulPelatih" required></select>
+              <div class="inline-actions">
+                <select id="filterStatusDaftar" style="width:auto;">
+                  <option value="">Semua Status</option>
+                  <option value="menunggu" selected>Menunggu Persetujuan</option>
+                  <option value="disetujui">Disetujui</option>
+                  <option value="ditolak">Ditolak</option>
+                </select>
+                <button id="btnMuatPendaftaran" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
               </div>
-              <button type="submit" class="btn btn-primary btn-block">Simpan Penugasan</button>
-              <p class="muted small-note">Buat akun login pelatih terlebih dahulu di Supabase → Authentication → Users.</p>
-            </form>
+            </div>
+
+            <div id="daftarPendaftaranList" class="riwayat-grid">
+              <p class="empty-state">Memuat data pendaftaran...</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 6: PROGRAM LOMBA & PRESTASI ==================== -->
+        <section id="viewBinaPrestasi" class="view-section hidden">
+          <div class="sub-tabs">
+            <button class="sub-tab-btn active" data-subtab="subProgramLomba">🗓️ Program Perlombaan (03.07)</button>
+            <button class="sub-tab-btn" data-subtab="subDaftarPrestasi">🏅 Daftar Prestasi Santri (03.08)</button>
           </div>
 
-          <!-- Tambah Siswa & Masukkan ke Ekskul -->
-          <div class="card">
-            <h3>Tambah Siswa Baru</h3>
-            <form id="formTambahSiswa">
-              <div class="form-group">
-                <label>NIS (Opsional)</label>
-                <input type="text" id="adminNisSiswa" placeholder="Contoh: 2026001" />
+          <!-- SUB-TAB A: PROGRAM PERLOMBAAN (03.07) -->
+          <div id="subProgramLomba" class="subtab-content active">
+            <div class="card admin-only hidden">
+              <div class="card-head">
+                <div>
+                  <h2>Tambah Program Perlombaan Santri</h2>
+                  <p class="muted">Centang bulan rencana pelaksanaan untuk mengisi matriks 12 bulan (AIS-FRM-DPA.03.07).</p>
+                </div>
               </div>
-              <div class="form-group">
-                <label>Nama Lengkap Siswa</label>
-                <input type="text" id="adminNamaSiswa" required />
+              <form id="formTambahLomba">
+                <div class="grid-3">
+                  <div class="form-group">
+                    <label>Periode Tahun *</label>
+                    <input type="text" id="lombaPeriode" value="2026/2027" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Nama Jenis Perlombaan / Event *</label>
+                    <input type="text" id="lombaNama" placeholder="Contoh: OSN IPA / UHAMKA Cup" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Penyelenggara *</label>
+                    <input type="text" id="lombaPenyelenggara" placeholder="Contoh: Kemendikdasmen / UHAMKA" required />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Bulan Pelaksanaan (Pilih 1 atau lebih) *</label>
+                  <div id="lombaBulanPicker" class="month-picker"></div>
+                </div>
+                <button type="submit" class="btn btn-primary">Simpan ke Program Lomba</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Matriks Program Perlombaan (AIS-FRM-DPA.03.07)</h2>
+                  <p class="muted">Jadwal rencana keikutsertaan lomba sepanjang tahun.</p>
+                </div>
+                <div class="inline-actions">
+                  <input type="text" id="filterPeriodeLomba" value="2026/2027" style="width:120px;" placeholder="Periode" />
+                  <button id="btnMuatLomba" class="btn btn-ghost btn-sm">Filter</button>
+                  <button id="btnCetakLomba0307" class="btn btn-soft btn-sm">🖨️ Cetak Form 03.07</button>
+                </div>
               </div>
-              <div class="form-group">
-                <label>Kelas</label>
-                <input type="text" id="adminKelasSiswa" placeholder="Contoh: X-A" required />
+
+              <div class="table-wrap">
+                <table class="matrix-table">
+                  <thead>
+                    <tr>
+                      <th rowspan="2">No</th>
+                      <th rowspan="2">Nama Jenis Perlombaan / Event</th>
+                      <th rowspan="2">Penyelenggara</th>
+                      <th colspan="12" style="text-align:center;">Bulan Pelaksanaan</th>
+                      <th rowspan="2" class="admin-only hidden">Aksi</th>
+                    </tr>
+                    <tr>
+                      <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th>
+                      <th>7</th><th>8</th><th>9</th><th>10</th><th>11</th><th>12</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabelLombaBody"></tbody>
+                </table>
               </div>
-              <button type="submit" class="btn btn-primary btn-block">Simpan Siswa</button>
-            </form>
+            </div>
           </div>
 
-          <!-- Daftarkan Siswa ke Ekskul -->
-          <div class="card">
-            <h3>Daftarkan Siswa ke Ekskul</h3>
-            <form id="formTambahAnggota">
-              <div class="form-group">
-                <label>Pilih Siswa</label>
-                <select id="adminPilihSiswa" required></select>
+          <!-- SUB-TAB B: DAFTAR PRESTASI SANTRI (03.08) -->
+          <div id="subDaftarPrestasi" class="subtab-content hidden">
+            <div class="card admin-only hidden">
+              <div class="card-head">
+                <div>
+                  <h2>Catat Prestasi Santri Baru</h2>
+                  <p class="muted">Mendukung unggah foto piala/sertifikat ke Google Drive (AIS-FRM-DPA.03.08).</p>
+                </div>
               </div>
-              <div class="form-group">
-                <label>Pilih Ekskul</label>
-                <select id="adminPilihEkskulSiswa" required></select>
-              </div>
-              <button type="submit" class="btn btn-primary btn-block">Tambahkan ke Ekskul</button>
-            </form>
-          </div>
-        </div>
-      </section>
+              <form id="formTambahPrestasi">
+                <div class="grid-3">
+                  <div class="form-group">
+                    <label>Periode / Tahun *</label>
+                    <input type="text" id="prestasiPeriode" value="2026/2027" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Nama Jenis Perlombaan / Event *</label>
+                    <input type="text" id="prestasiEvent" placeholder="Contoh: Olimnus Soshum 2026" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Penyelenggara *</label>
+                    <input type="text" id="prestasiPenyelenggara" placeholder="Nama instansi penyelenggara" required />
+                  </div>
+                </div>
+                <div class="grid-4">
+                  <div class="form-group">
+                    <label>Nama Santri Berprestasi *</label>
+                    <input type="text" id="prestasiSantri" placeholder="Nama lengkap santri" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Kelas</label>
+                    <input type="text" id="prestasiKelas" placeholder="Contoh: XI-A" />
+                  </div>
+                  <div class="form-group">
+                    <label>Prestasi Dicapai *</label>
+                    <input type="text" id="prestasiCapaian" placeholder="Contoh: Juara 1 / Medali Emas" required />
+                  </div>
+                  <div class="form-group">
+                    <label>Tanggal Event *</label>
+                    <input type="date" id="prestasiTanggal" required />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Foto Sertifikat / Dokumentasi (Opsional — disimpan ke Google Drive)</label>
+                  <input type="file" id="prestasiFoto" accept="image/*" />
+                </div>
+                <button type="submit" id="btnSimpanPrestasi" class="btn btn-primary">Simpan Data Prestasi</button>
+              </form>
+            </div>
 
-    </main>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Daftar Prestasi Santri (AIS-FRM-DPA.03.08)</h2>
+                  <p class="muted">Arsip pencapaian lomba yang dapat dicari per tahun ajaran.</p>
+                </div>
+                <div class="inline-actions">
+                  <input type="text" id="filterSearchPrestasi" placeholder="Cari nama santri / lomba..." style="width:190px;" />
+                  <input type="text" id="filterPeriodePrestasi" value="2026/2027" style="width:110px;" placeholder="Tahun" />
+                  <button id="btnMuatPrestasi" class="btn btn-ghost btn-sm">Cari</button>
+                  <button id="btnExportPrestasi" class="btn btn-success btn-sm">📥 Excel</button>
+                  <button id="btnCetakPrestasi0308" class="btn btn-soft btn-sm">🖨️ Cetak Form 03.08</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>No</th>
+                      <th>Nama Perlombaan / Event</th>
+                      <th>Penyelenggara</th>
+                      <th>Nama Santri</th>
+                      <th>Prestasi Dicapai</th>
+                      <th>Tanggal</th>
+                      <th>Bukti</th>
+                      <th class="admin-only hidden">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabelPrestasiBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
   </div>
 
-  <!-- Toast Notifikasi -->
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Formulir Ekstrakurikuler Santri — Al-Andalus</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="public-body">
+
+  <div class="public-container">
+    <div class="public-hero">
+      <div class="brand-logo" style="margin:0 auto 14px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <h1>Formulir Ekstrakurikuler Santri</h1>
+      <p class="muted">Pesantren Islam Internasional Al-Andalus • Tanpa Login</p>
+    </div>
+
+    <!-- Pilihan Jenis Formulir -->
+    <div class="card" id="formCardWrap">
+      <div class="form-switch">
+        <button type="button" class="switch-btn active" data-jenis="pendaftaran">
+          <strong>Form Pendaftaran Program</strong>
+          <small>AIS-FRM-DPA.03.03 (2 Ekskul + Alasan)</small>
+        </button>
+        <button type="button" class="switch-btn" data-jenis="angket_minat">
+          <strong>Form Angket Minat</strong>
+          <small>AIS-FRM-DPA.03.01 (3 Pilihan Minat)</small>
+        </button>
+      </div>
+
+      <form id="publicDaftarForm">
+        <input type="hidden" id="pubJenisForm" value="pendaftaran" />
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="pubNama">Nama Lengkap Santri *</label>
+            <input type="text" id="pubNama" placeholder="Nama lengkap sesuai absen" required />
+          </div>
+          <div class="form-group">
+            <label for="pubKelas">Kelas *</label>
+            <input type="text" id="pubKelas" placeholder="Contoh: X-A / VIII-B" required />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="pubNis">NIS <span id="nisLabelHint">(Opsional)</span></label>
+            <input type="text" id="pubNis" placeholder="Nomor Induk Santri" />
+          </div>
+          <div class="form-group">
+            <label for="pubTahun">Tahun Ajaran *</label>
+            <input type="text" id="pubTahun" value="2026/2027" required />
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="form-group">
+          <label for="pubEkskul1">Pilihan Ekstrakurikuler 1 (Utama) *</label>
+          <select id="pubEkskul1" required>
+            <option value="">Memuat daftar ekstrakurikuler...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="pubEkskul2">Pilihan Ekstrakurikuler 2 (Opsional)</label>
+          <select id="pubEkskul2">
+            <option value="">-- Tidak memilih --</option>
+          </select>
+        </div>
+
+        <div id="wrapEkskul3" class="form-group hidden">
+          <label for="pubEkskul3">Pilihan Ekstrakurikuler 3 (Opsional)</label>
+          <select id="pubEkskul3">
+            <option value="">-- Tidak memilih --</option>
+          </select>
+        </div>
+
+        <div id="wrapAlasan" class="form-group">
+          <label for="pubAlasan">Alasan Mengikuti Ekstrakurikuler *</label>
+          <textarea id="pubAlasan" rows="3" placeholder="Tuliskan minat, bakat, atau target prestasi yang ingin dicapai" required></textarea>
+        </div>
+
+        <div id="boxPernyataan" class="statement-box hidden">
+          Dengan sungguh-sungguh dan penuh tanggung jawab menyatakan bahwa selama tahun ajaran tersebut saya akan mengikuti kegiatan ekstrakurikuler pilihan di atas. Pernyataan ini dibuat dengan sebenar-benarnya tanpa tekanan dari pihak manapun serta diketahui/disetujui orangtua/wali saya.
+        </div>
+
+        <hr class="divider" />
+
+        <div class="form-group">
+          <label for="pubNamaOrtu">Nama Lengkap Orang Tua / Wali *</label>
+          <input type="text" id="pubNamaOrtu" placeholder="Nama orang tua / wali santri" required />
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <div class="ttd-head-mini">
+              <label>Tanda Tangan Orang Tua / Wali *</label>
+              <button type="button" id="btnClearOrtu" class="btn-link-clear">Hapus</button>
+            </div>
+            <div class="ttd-box">
+              <canvas id="canvasTtdOrtu" width="420" height="170"></canvas>
+              <div id="hintTtdOrtu" class="ttd-placeholder">TTD Orang Tua / Wali</div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="ttd-head-mini">
+              <label>Tanda Tangan Santri *</label>
+              <button type="button" id="btnClearSantri" class="btn-link-clear">Hapus</button>
+            </div>
+            <div class="ttd-box">
+              <canvas id="canvasTtdSantri" width="420" height="170"></canvas>
+              <div id="hintTtdSantri" class="ttd-placeholder">TTD Santri</div>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" id="btnKirimDaftar" class="btn btn-primary btn-lg btn-block shadow-btn">
+          Kirim Formulir Ekstrakurikuler
+        </button>
+      </form>
+    </div>
+
+    <!-- Kartu Sukses -->
+    <div id="successCardWrap" class="card hidden" style="text-align:center; padding:36px 24px;">
+      <div style="font-size:3rem; margin-bottom:10px;">✅</div>
+      <h2 style="margin-bottom:8px;">Formulir Berhasil Dikirim!</h2>
+      <p class="muted" style="margin-bottom:22px;">
+        Data pilihan ekstrakurikuler Anda sudah diterima Koordinator Bina Prestasi untuk diverifikasi.
+      </p>
+      <div class="inline-actions" style="justify-content:center;">
+        <button type="button" id="btnCetakBuktiDaftar" class="btn btn-primary">🖨️ Cetak / Simpan PDF Bukti</button>
+        <button type="button" id="btnIsiLagi" class="btn btn-ghost">Isi Formulir Lain</button>
+      </div>
+    </div>
+
+    <div style="text-align:center; margin-top:16px;">
+      <a href="index.html" class="link-inline">← Kembali ke Login Pelatih / Koordinator</a>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="js/daftar.js"></script>
+</body>
+</html>
