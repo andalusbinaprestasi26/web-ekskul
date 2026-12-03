@@ -23,7 +23,6 @@
       <p class="muted">Pesantren Islam Internasional Al-Andalus • Tanpa Login</p>
     </div>
 
-    <!-- Pilihan Jenis Formulir -->
     <div class="card" id="formCardWrap">
       <div class="form-switch">
         <button type="button" class="switch-btn active" data-jenis="pendaftaran">
@@ -39,21 +38,46 @@
       <form id="publicDaftarForm">
         <input type="hidden" id="pubJenisForm" value="pendaftaran" />
 
+        <!-- KOTAK PILIH SANTRI OTOMATIS -->
+        <div id="boxAutoSantri" style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:14px; padding:14px 16px; margin-bottom:16px;">
+          <div style="font-weight:700; font-size:0.9rem; color:#0f766e; margin-bottom:10px;">
+            Pilih Data Santri Otomatis
+          </div>
+          <div class="grid-2">
+            <div class="form-group mb-0">
+              <label for="pubPilihKelas">1. Pilih Kelas</label>
+              <select id="pubPilihKelas">
+                <option value="">Memuat daftar kelas...</option>
+              </select>
+            </div>
+            <div class="form-group mb-0">
+              <label for="pubPilihSantri">2. Pilih Nama Santri</label>
+              <select id="pubPilihSantri" disabled>
+                <option value="">-- Pilih kelas terlebih dahulu --</option>
+              </select>
+            </div>
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:8px; margin-top:12px; font-size:0.82rem; color:#334155; cursor:pointer;">
+            <input type="checkbox" id="pubModeManual" style="width:auto;" />
+            <span>Nama belum ada di daftar? Centang untuk ketik manual</span>
+          </label>
+        </div>
+
         <div class="grid-2">
           <div class="form-group">
             <label for="pubNama">Nama Lengkap Santri *</label>
-            <input type="text" id="pubNama" placeholder="Nama lengkap sesuai absen" required />
+            <input type="text" id="pubNama" placeholder="Otomatis terisi saat memilih nama" readonly required />
           </div>
           <div class="form-group">
             <label for="pubKelas">Kelas *</label>
-            <input type="text" id="pubKelas" placeholder="Contoh: X-A / VIII-B" required />
+            <input type="text" id="pubKelas" placeholder="Otomatis terisi" readonly required />
           </div>
         </div>
 
         <div class="grid-2">
           <div class="form-group">
             <label for="pubNis">NIS <span id="nisLabelHint">(Opsional)</span></label>
-            <input type="text" id="pubNis" placeholder="Nomor Induk Santri" />
+            <input type="text" id="pubNis" placeholder="Otomatis terisi jika ada di database" readonly />
           </div>
           <div class="form-group">
             <label for="pubTahun">Tahun Ajaran *</label>
@@ -130,7 +154,6 @@
       </form>
     </div>
 
-    <!-- Kartu Sukses -->
     <div id="successCardWrap" class="card hidden" style="text-align:center; padding:36px 24px;">
       <div style="font-size:3rem; margin-bottom:10px;">✅</div>
       <h2 style="margin-bottom:8px;">Formulir Berhasil Dikirim!</h2>
