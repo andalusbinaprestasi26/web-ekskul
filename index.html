@@ -12,7 +12,7 @@
 </head>
 <body>
 
-  <!-- ==================== HALAMAN LOGIN ==================== -->
+ <!-- ==================== HALAMAN LOGIN ==================== -->
   <section id="loginSection" class="auth-wrapper">
     <div class="auth-card">
       <div class="brand-logo">
@@ -24,11 +24,30 @@
       <h1>Bina Prestasi & Ekskul</h1>
       <p class="muted">Pesantren Islam Internasional Al-Andalus</p>
 
+      <div class="form-switch" style="margin-bottom:18px;">
+        <button type="button" class="switch-btn active" data-login-mode="pelatih">
+          <strong>Pelatih / Pembina</strong>
+          <small>Pilih nama tanpa email</small>
+        </button>
+        <button type="button" class="switch-btn" data-login-mode="admin">
+          <strong>Admin</strong>
+          <small>Masuk dengan email</small>
+        </button>
+      </div>
+
       <form id="loginForm">
-        <div class="form-group">
-          <label for="loginEmail">Email Akun</label>
-          <input type="email" id="loginEmail" placeholder="nama@andalus.sch.id" required />
+        <div id="wrapLoginPelatih" class="form-group">
+          <label for="loginPilihPelatih">Pilih Nama Pelatih</label>
+          <select id="loginPilihPelatih" required>
+            <option value="">Memuat daftar nama pelatih...</option>
+          </select>
         </div>
+
+        <div id="wrapLoginAdmin" class="form-group hidden">
+          <label for="loginEmail">Email Admin</label>
+          <input type="email" id="loginEmail" placeholder="binaprestasiandalus@gmail.com" />
+        </div>
+
         <div class="form-group">
           <label for="loginPassword">Kata Sandi</label>
           <input type="password" id="loginPassword" placeholder="Masukkan kata sandi" required />
