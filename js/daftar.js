@@ -1,11 +1,8 @@
-import { supabase, $, showToast, escapeHtml, getTodayISO, SignaturePad } from './config.js';
-import { cetakForm0301, cetakForm0303 } from './cetak.js';
+import { supabase, $, showToast, escapeHtml, SignaturePad } from './config.js';
 
 const padOrtu = new SignaturePad($('canvasTtdOrtu'), $('hintTtdOrtu'));
 const padSantri = new SignaturePad($('canvasTtdSantri'), $('hintTtdSantri'));
 
-let lastSubmittedRecord = null;
-let ekskulMap = new Map();
 let semuaSantri = [];
 let santriMap = new Map();
 
@@ -48,7 +45,6 @@ async function muatSantriPublik() {
     return;
   }
 
-  // Ambil daftar kelas unik lalu urutkan natural (7A, 8B, 10A, dst.)
   const kelasUnik = Array.from(new Set(semuaSantri.map((s) => s.kelas).filter(Boolean)))
     .sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
 
@@ -145,7 +141,6 @@ async function muatEkskulPublik() {
     return;
   }
 
-  ekskulMap = new Map(data.map((e) => [e.id, e]));
   const opts = data.map((e) =>
     `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}${e.hari_latihan ? ` (${escapeHtml(e.hari_latihan)})` : ''}</option>`
   ).join('');
@@ -219,14 +214,6 @@ $('publicDaftarForm').addEventListener('submit', async (e) => {
     const { error } = await supabase.from('pendaftaran_ekskul').insert([payload]);
     if (error) throw error;
 
-    lastSubmittedRecord = {
-      ...payload,
-      created_at: getTodayISO(),
-      ekskul1: e1 ? ekskulMap.get(e1) : null,
-      ekskul2: e2 ? ekskulMap.get(e2) : null,
-      ekskul3: e3 ? ekskulMap.get(e3) : null
-    };
-
     $('formCardWrap').classList.add('hidden');
     $('successCardWrap').classList.remove('hidden');
     showToast('Formulir berhasil dikirim!');
@@ -236,12 +223,6 @@ $('publicDaftarForm').addEventListener('submit', async (e) => {
     btn.disabled = false;
     btn.textContent = 'Kirim Formulir Ekstrakurikuler';
   }
-});
-
-$('btnCetakBuktiDaftar').addEventListener('click', () => {
-  if (!lastSubmittedRecord) return;
-  if (lastSubmittedRecord.jenis_form === 'angket_minat') cetakForm0301(lastSubmittedRecord);
-  else cetakForm0303(lastSubmittedRecord);
 });
 
 $('btnIsiLagi').addEventListener('click', () => {
