@@ -193,9 +193,10 @@ function renderRiwayat(list) {
       : `<span class="muted">Tanpa TTD</span>`;
 
     const tombolAdmin = isAdmin ? `
-      <button class="btn btn-success btn-sm btn-validasi" data-id="${j.id}" data-status="disetujui">Setujui</button>
-      <button class="btn btn-danger btn-sm btn-validasi" data-id="${j.id}" data-status="ditolak">Tolak</button>
-    ` : '';
+   <button class="btn btn-soft btn-sm btn-cetak-0304" data-id="${j.id}">🖨️ Absensi 03.04</button>
+   <button class="btn btn-success btn-sm btn-validasi" data-id="${j.id}" data-status="disetujui">Setujui</button>
+   <button class="btn btn-danger btn-sm btn-validasi" data-id="${j.id}" data-status="ditolak">Tolak</button>
+ ` : '';
 
     return `
       <article class="jurnal-card">
