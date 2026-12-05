@@ -114,10 +114,10 @@
       <div class="sidebar-footer">
         <a href="daftar.html" target="_blank" class="btn btn-soft btn-sm btn-block" style="margin-bottom:8px;">
           Buka Form Santri ↗
-          <button type="button" id="btnBukaGantiSandi" class="btn btn-ghost btn-sm btn-block" style="margin-bottom:8px; color:#e2e8f0; border-color:rgba(255,255,255,0.18);">
+        </a>
+        <button type="button" id="btnBukaGantiSandi" class="btn btn-sm btn-block" style="margin-bottom:10px; background:#1e293b; color:#f8fafc; border:1px solid #475569;">
           🔑 Ganti Kata Sandi
         </button>
-        </a>
         <div class="user-card">
           <div class="user-avatar" id="userAvatarInitial">A</div>
           <div class="user-info">
@@ -145,7 +145,10 @@
             <p id="pageSubtitle" class="muted">Ringkasan operasional ekstrakurikuler & bina prestasi</p>
           </div>
         </div>
-        <div class="topbar-right">
+        <div class="topbar-right inline-actions">
+          <button type="button" id="btnTopbarGantiSandi" class="btn btn-soft btn-sm" title="Ubah kata sandi akun Anda">
+            🔑 Ganti Sandi
+          </button>
           <button id="btnCopyDaftarLink" class="btn btn-ghost btn-sm" title="Salin link formulir pendaftaran santri">
             🔗 Link Form Santri
           </button>
@@ -165,6 +168,7 @@
               <button type="button" id="btnBannerGantiSandi" class="btn btn-primary btn-sm">🔑 Ubah Sekarang</button>
             </div>
           </div>
+
           <div class="stats-grid">
             <div class="stat-card">
               <span class="stat-label">Ekskul Aktif</span>
@@ -211,7 +215,7 @@
                 </button>
                 <button class="quick-btn admin-only hidden" data-goto="viewJadwal">
                   <span>📅</span>
-                  <div><strong>Jadwal Kegiatan Ekskul</strong><small>Lihat jadwal, pembina & tempat latihan</small></div>
+                  <div><strong>Jadwal, Master Data &amp; Sandi Pelatih</strong><small>Kelola jadwal, pantau &amp; reset sandi pelatih</small></div>
                 </button>
                 <button class="quick-btn" data-goto="viewBinaPrestasi">
                   <span>🏆</span>
@@ -535,6 +539,7 @@
                 <p class="empty-state">Belum ada riwayat perubahan kata sandi.</p>
               </div>
             </div>
+
             <div class="grid-2">
               <div class="card">
                 <h3>Tambah Cabang & Jadwal Ekskul</h3>
@@ -850,7 +855,8 @@
       </main>
     </div>
   </div>
-<!-- ==================== MODAL GANTI KATA SANDI ==================== -->
+
+  <!-- ==================== MODAL GANTI KATA SANDI ==================== -->
   <div id="modalGantiSandi" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
     <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
       <div class="card" style="width:100%; max-width:430px; margin:0; padding:24px;">
@@ -884,6 +890,7 @@
       </div>
     </div>
   </div>
+
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="js/main.js"></script>
