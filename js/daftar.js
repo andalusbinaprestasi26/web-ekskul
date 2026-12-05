@@ -5,6 +5,7 @@ const padSantri = new SignaturePad($('canvasTtdSantri'), $('hintTtdSantri'));
 
 let semuaSantri = [];
 let santriMap = new Map();
+let sedangMengirim = false;
 
 // ============================================================
 // MUAT DATA SANTRI (MENDUKUNG > 1.000 BARIS OTOMATIS)
@@ -151,7 +152,7 @@ async function muatEkskulPublik() {
 }
 
 // ============================================================
-// SWITCH JENIS FORM (03.03 PENDAFTARAN vs 03.01 ANGKET MINAT)
+// SWITCH JENIS FORM (PENDAFTARAN vs ANGKET MINAT)
 // ============================================================
 document.querySelectorAll('.switch-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -174,33 +175,57 @@ $('btnClearOrtu').addEventListener('click', () => padOrtu.clear());
 $('btnClearSantri').addEventListener('click', () => padSantri.clear());
 
 // ============================================================
-// SUBMIT FORMULIR
+// SUBMIT FORMULIR (DENGAN ANTI PENDAFTARAN GANDA)
 // ============================================================
 $('publicDaftarForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (sedangMengirim) return;
 
-  if (!$('pubNama').value.trim() || !$('pubKelas').value.trim()) {
+  const namaLengkap = $('pubNama').value.trim();
+  const kelas = $('pubKelas').value.trim();
+  const jenis = $('pubJenisForm').value;
+  const tahunAjaran = $('pubTahun').value.trim();
+
+  if (!namaLengkap || !kelas) {
     return showToast('Pilih Kelas dan Nama Santri terlebih dahulu.');
   }
   if (!padOrtu.hasSignature) return showToast('Mohon bubuhkan tanda tangan Orang Tua / Wali.');
   if (!padSantri.hasSignature) return showToast('Mohon bubuhkan tanda tangan Santri.');
 
   const btn = $('btnKirimDaftar');
+  sedangMengirim = true;
   btn.disabled = true;
-  btn.textContent = 'Mengirim formulir...';
+  btn.textContent = 'Memeriksa data...';
 
   try {
-    const jenis = $('pubJenisForm').value;
+    // Cek pendaftaran ganda ke database sebelum insert
+    const { data: cekDup, error: errCek } = await supabase.rpc('cek_pendaftaran_ganda', {
+      p_nama: namaLengkap,
+      p_kelas: kelas,
+      p_jenis_form: jenis,
+      p_tahun_ajaran: tahunAjaran
+    });
+
+    if (!errCek && cekDup && cekDup[0]?.sudah_terdaftar) {
+      const statusText = cekDup[0].status_sekarang === 'disetujui'
+        ? 'sudah disetujui Admin'
+        : 'sedang menunggu persetujuan Admin';
+      alert(`Formulir atas nama ${namaLengkap} (${kelas}) sudah tercatat (${statusText}). Anda tidak perlu mengirim ulang.`);
+      return;
+    }
+
+    btn.textContent = 'Mengirim formulir...';
+
     const e1 = Number($('pubEkskul1').value) || null;
     const e2 = Number($('pubEkskul2').value) || null;
     const e3 = jenis === 'angket_minat' ? (Number($('pubEkskul3').value) || null) : null;
 
     const payload = {
       jenis_form: jenis,
-      tahun_ajaran: $('pubTahun').value.trim(),
+      tahun_ajaran: tahunAjaran,
       nis: $('pubNis').value.trim() || null,
-      nama_lengkap: $('pubNama').value.trim(),
-      kelas: $('pubKelas').value.trim(),
+      nama_lengkap: namaLengkap,
+      kelas,
       ekskul_1_id: e1,
       ekskul_2_id: e2,
       ekskul_3_id: e3,
@@ -218,8 +243,13 @@ $('publicDaftarForm').addEventListener('submit', async (e) => {
     $('successCardWrap').classList.remove('hidden');
     showToast('Formulir berhasil dikirim!');
   } catch (err) {
-    alert('Gagal mengirim formulir: ' + err.message);
+    if (err?.code === '23505') {
+      alert(`Formulir atas nama ${namaLengkap} (${kelas}) sudah terdaftar sebelumnya. Tidak perlu mengirim ulang.`);
+    } else {
+      alert('Gagal mengirim formulir: ' + (err.message || 'Coba lagi.'));
+    }
   } finally {
+    sedangMengirim = false;
     btn.disabled = false;
     btn.textContent = 'Kirim Formulir Ekstrakurikuler';
   }
