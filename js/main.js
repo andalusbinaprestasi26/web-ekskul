@@ -435,7 +435,15 @@ $('btnLogout').addEventListener('click', async () => {
   await supabase.auth.signOut();
   location.reload();
 });
-
+// Sinkronisasi otomatis jika akun login berubah di tab browser lain
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === 'SIGNED_OUT' && activeUser) {
+    location.reload();
+  } else if (event === 'SIGNED_IN' && activeUser && session?.user?.id && session.user.id !== activeUser.id) {
+    showToast('Akun berubah di tab lain. Memuat ulang halaman...');
+    setTimeout(() => location.reload(), 600);
+  }
+});
 // Boot
 (async () => {
   const { data: { session } } = await supabase.auth.getSession();
