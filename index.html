@@ -895,7 +895,38 @@
       </div>
     </div>
   </div>
+<!-- ==================== MODAL LUPA KATA SANDI (HALAMAN DEPAN) ==================== -->
+  <div id="modalLupaSandi" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+    <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:430px; margin:0; padding:24px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">🔓 Lupa Kata Sandi</h3>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Kirim permintaan reset sandi langsung ke Admin Bina Prestasi.</p>
+          </div>
+          <button type="button" id="btnTutupModalLupa" class="icon-btn" aria-label="Tutup">✕</button>
+        </div>
 
+        <form id="formLupaSandi">
+          <div class="form-group">
+            <label for="lupaPilihPelatih">Pilih Nama Pelatih *</label>
+            <select id="lupaPilihPelatih" required>
+              <option value="">-- Pilih Nama Anda --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="lupaCatatan">Catatan Singkat (Opsional)</label>
+            <input type="text" id="lupaCatatan" placeholder="Contoh: Lupa sandi baru, mohon direset" maxlength="120" />
+          </div>
+          <p id="infoLupaSandi" class="muted hidden" style="margin-bottom:12px; font-size:0.86rem;"></p>
+          <div class="inline-actions" style="justify-content:flex-end;">
+            <button type="button" id="btnBatalLupaSandi" class="btn btn-ghost">Tutup</button>
+            <button type="submit" id="btnKirimLupaSandi" class="btn btn-primary">Kirim Permintaan ke Admin</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="js/main.js"></script>
