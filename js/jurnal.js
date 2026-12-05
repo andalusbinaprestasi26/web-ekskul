@@ -372,18 +372,16 @@ export function initJurnalModule(context) {
     showToast('Seluruh peserta ditandai Hadir.');
   });
 
-  $('inputFoto').addEventListener('change', async (e) => {
+  async function handlePilihFoto(e) {
     const file = e.target.files[0];
-    if (!file) {
-      rawPhotoFile = null;
-      watermarkedBase64 = null;
-      $('fotoPreviewWrap').classList.add('hidden');
-      return;
-    }
+    if (!file) return;
     rawPhotoFile = file;
     photoCaptureTimeISO = new Date().toISOString();
     await renderWatermarkFoto(file);
-  });
+  }
+
+  $('inputFoto').addEventListener('change', handlePilihFoto);
+  $('inputFotoKamera').addEventListener('change', handlePilihFoto);
 
   $('jurnalForm').addEventListener('submit', async (e) => {
     e.preventDefault();
