@@ -1,4 +1,4 @@
-import { supabase, $, showToast, escapeHtml, formatTanggalSingkatID } from './config.js';
+import { supabase, $, showToast, escapeHtml, formatTanggalSingkatID, formatWaktuWIB } from './config.js';
 import { cetakForm0301, cetakForm0302, cetakForm0303 } from './cetak.js';
 
 let ctx = { profile: null, onMasterChanged: () => {} };
@@ -73,6 +73,95 @@ export async function muatMasterAdmin() {
     .map((s) => `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas)}</option>`).join('');
 }
 
+export async function muatAkunPelatihAdmin() {
+  if (ctx.profile?.role !== 'admin') return;
+  const tbody = $('tabelAkunPelatihBody');
+  const logWrap = $('listLogGantiSandi');
+  const badge = $('ringkasanGantiSandi');
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Memuat daftar akun pelatih...</td></tr>';
+
+  const [{ data: akunList, error: errAkun }, { data: logList, error: errLog }] = await Promise.all([
+    supabase.rpc('admin_daftar_akun_pelatih'),
+    supabase.from('log_ganti_sandi').select('*').order('created_at', { ascending: false }).limit(20)
+  ]);
+
+  if (errAkun) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Gagal memuat: ${escapeHtml(errAkun.message)}</td></tr>`;
+  } else if (!akunList || akunList.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Belum ada akun pelatih.</td></tr>';
+  } else {
+    const sudah = akunList.filter((a) => a.sudah_ganti_sandi).length;
+    const mintaReset = akunList.filter((a) => a.minta_reset_sandi).length;
+    if (badge) {
+      badge.textContent = mintaReset > 0
+        ? `${sudah}/${akunList.length} Sudah Ganti • ${mintaReset} Minta Reset`
+        : `${sudah}/${akunList.length} Sudah Ganti`;
+    }
+
+    const sorted = [...akunList].sort((a, b) => Number(Boolean(b.minta_reset_sandi)) - Number(Boolean(a.minta_reset_sandi)));
+
+    tbody.innerHTML = sorted.map((a, idx) => {
+      let statusHtml = a.sudah_ganti_sandi
+        ? '<span class="badge badge-disetujui">Sudah Diganti</span>'
+        : '<span class="badge badge-menunggu">Masih Standar</span>';
+
+      if (a.minta_reset_sandi) {
+        statusHtml += `<div style="margin-top:4px;"><span class="badge badge-ditolak">🔔 Minta Reset</span>${a.catatan_reset ? `<div class="muted" style="font-size:0.78rem; margin-top:2px;">"${escapeHtml(a.catatan_reset)}"</div>` : ''}</div>`;
+      }
+
+      const waktu = a.password_updated_at ? formatWaktuWIB(new Date(a.password_updated_at)) : 'Belum pernah';
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(a.nama_lengkap)}</strong></td>
+          <td>${escapeHtml(a.daftar_ekskul || '-')}</td>
+          <td>${statusHtml}</td>
+          <td>${escapeHtml(waktu)}</td>
+          <td>
+            <button type="button" class="btn ${a.minta_reset_sandi ? 'btn-primary' : 'btn-soft'} btn-sm btn-reset-sandi" data-id="${escapeHtml(a.id)}" data-nama="${escapeHtml(a.nama_lengkap)}">
+              🔄 Reset Sandi
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  if (logWrap) {
+    if (errLog || !logList || logList.length === 0) {
+      logWrap.innerHTML = '<p class="empty-state">Belum ada riwayat perubahan kata sandi.</p>';
+    } else {
+      logWrap.innerHTML = logList.map((l) => {
+        let keterangan = 'Diganti mandiri oleh Pelatih';
+        let pillClass = 'badge-disetujui';
+        let pillText = 'Ganti Mandiri';
+
+        if (l.aksi === 'reset_admin') {
+          keterangan = `Direset oleh Admin (${l.oleh_admin || 'Admin'})`;
+          pillClass = 'badge-menunggu';
+          pillText = 'Reset Admin';
+        } else if (l.aksi === 'minta_reset') {
+          keterangan = l.oleh_admin ? `Permintaan reset: "${l.oleh_admin}"` : 'Mengajukan permintaan reset sandi';
+          pillClass = 'badge-ditolak';
+          pillText = 'Minta Reset';
+        }
+
+        return `
+          <div class="mini-item">
+            <div>
+              <strong>${escapeHtml(l.nama_pelatih)}</strong>
+              <div class="muted">${escapeHtml(keterangan)} • ${escapeHtml(formatWaktuWIB(new Date(l.created_at)))}</div>
+            </div>
+            <span class="badge ${pillClass}">${pillText}</span>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+}
+
 export async function muatPendaftaran() {
   if (ctx.profile.role !== 'admin') return;
   const status = $('filterStatusDaftar').value;
@@ -106,7 +195,7 @@ export async function muatPendaftaran() {
   }
 
   container.innerHTML = cachedPendaftaran.map((p) => {
-    const labelForm = p.jenis_form === 'angket_minat' ? 'Form 03.01 (Angket Minat)' : 'Form 03.03 (Pendaftaran)';
+    const labelForm = p.jenis_form === 'angket_minat' ? 'Angket Minat' : 'Pendaftaran Program';
     const pilihan = [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul].filter(Boolean);
     return `
       <div class="card mb-0" style="padding:16px;">
@@ -128,7 +217,7 @@ export async function muatPendaftaran() {
             ${p.ttd_santri ? `<div class="ttd-preview-card"><img src="${p.ttd_santri}" alt="TTD Santri" /><span>TTD Santri</span></div>` : ''}
           </div>
           <div class="inline-actions">
-            <button class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${p.id}">🖨️ Cetak Form</button>
+            <button class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${p.id}">🖨️ Cetak PDF</button>
             ${p.status === 'menunggu' ? `
               <button class="btn btn-success btn-sm btn-approve-daftar" data-id="${p.id}">✓ Setujui & Daftarkan</button>
               <button class="btn btn-danger btn-sm btn-reject-daftar" data-id="${p.id}">Tolak</button>
@@ -156,7 +245,6 @@ async function updateBadgePending() {
 
 async function setujuiPendaftaran(item) {
   try {
-    // 1. Cari atau buat data santri di tabel siswa
     let siswaId = null;
     if (item.nis) {
       const { data: ex } = await supabase.from('siswa').select('id').eq('nis', item.nis).maybeSingle();
@@ -181,7 +269,6 @@ async function setujuiPendaftaran(item) {
       siswaId = baru.id;
     }
 
-    // 2. Masukkan ke anggota_ekskul (ekskul 1, 2, 3)
     const ekskulIds = [item.ekskul_1_id, item.ekskul_2_id, item.ekskul_3_id].filter(Boolean);
     for (const eid of ekskulIds) {
       await supabase
@@ -192,7 +279,6 @@ async function setujuiPendaftaran(item) {
         );
     }
 
-    // 3. Tandai disetujui
     const { error: errUp } = await supabase
       .from('pendaftaran_ekskul')
       .update({ status: 'disetujui' })
@@ -221,7 +307,35 @@ export function initJadwalModule(context) {
     });
   });
 
-  // Hapus ekskul (soft delete aktif=false agar riwayat jurnal aman)
+  // Refresh & Reset Kata Sandi Pelatih (Khusus Admin)
+  $('btnMuatAkunPelatih')?.addEventListener('click', muatAkunPelatihAdmin);
+  $('tabelAkunPelatihBody')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.btn-reset-sandi');
+    if (!btn) return;
+    const nama = btn.dataset.nama;
+    const sandiBaru = prompt(
+      `Masukkan kata sandi baru untuk ${nama} (minimal 6 karakter).\nBiarkan 12345678 untuk reset ke sandi awal:`,
+      '12345678'
+    );
+    if (sandiBaru === null) return;
+    if (sandiBaru.trim().length < 6) {
+      return alert('Kata sandi baru minimal 6 karakter.');
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Mereset...';
+    const { error } = await supabase.rpc('admin_reset_sandi_pelatih', {
+      target_user_id: btn.dataset.id,
+      sandi_baru: sandiBaru.trim()
+    });
+    btn.disabled = false;
+    btn.textContent = '🔄 Reset Sandi';
+
+    if (error) return alert('Gagal mereset sandi: ' + error.message);
+    showToast(`Kata sandi ${nama} berhasil diatur ke "${sandiBaru.trim()}".`);
+    await muatAkunPelatihAdmin();
+  });
+
   $('tabelJadwalBody').addEventListener('click', async (e) => {
     const btn = e.target.closest('.btn-hapus-ekskul');
     if (!btn) return;
@@ -264,6 +378,7 @@ export function initJadwalModule(context) {
     if (error) return alert(error.message);
     showToast('Pelatih berhasil ditugaskan!');
     await muatJadwal();
+    await muatAkunPelatihAdmin();
     ctx.onMasterChanged();
   });
 
@@ -291,7 +406,6 @@ export function initJadwalModule(context) {
     showToast('Santri berhasil ditambahkan ke peserta ekskul!');
   });
 
-  // Template & Bulk Import Siswa Excel
   $('btnDownloadTemplateSiswa').addEventListener('click', () => {
     const contoh = [
       { NIS: '2026001', Nama: 'Ahmad Fauzan', Kelas: 'X-A', Ekskul: 'Voli' },
@@ -361,7 +475,6 @@ export function initJadwalModule(context) {
     }
   });
 
-  // Pendaftaran Inbox Actions
   $('filterStatusDaftar').addEventListener('change', muatPendaftaran);
   $('btnMuatPendaftaran').addEventListener('click', muatPendaftaran);
 
