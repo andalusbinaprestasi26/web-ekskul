@@ -141,7 +141,7 @@ export async function muatRiwayat() {
   let query = supabase
     .from('jurnal_kegiatan')
     .select(`
-      id, tanggal, jam_pelaksanaan, pertemuan_ke, pesantren, jenjang, semester, tahun_pelajaran,
+      id, pelatih_id, tanggal, jam_pelaksanaan, pertemuan_ke, pesantren, jenjang, semester, tahun_pelajaran,
       kompetensi_dasar, materi, kegiatan, catatan, foto_url, ttd_data,
       waktu_ambil, lokasi_teks, latitude, longitude, persentase_hadir, status_validasi,
       ekskul:ekskul_id (nama_ekskul),
@@ -192,11 +192,17 @@ function renderRiwayat(list) {
       ? `<div class="ttd-preview-card"><img src="${j.ttd_data}" alt="TTD Pembina" /><span>TTD Pembina</span></div>`
       : `<span class="muted">Tanpa TTD</span>`;
 
+    const bolehHapus = isAdmin || (j.pelatih_id === ctx.user.id && j.status_validasi !== 'disetujui');
+
     const tombolAdmin = isAdmin ? `
-   <button class="btn btn-soft btn-sm btn-cetak-0304" data-id="${j.id}">🖨️ Absensi 03.04</button>
-   <button class="btn btn-success btn-sm btn-validasi" data-id="${j.id}" data-status="disetujui">Setujui</button>
-   <button class="btn btn-danger btn-sm btn-validasi" data-id="${j.id}" data-status="ditolak">Tolak</button>
- ` : '';
+      <button type="button" class="btn btn-soft btn-sm btn-cetak-0304" data-id="${j.id}">🖨️ Absensi 03.04</button>
+      <button type="button" class="btn btn-success btn-sm btn-validasi" data-id="${j.id}" data-status="disetujui">Setujui</button>
+      <button type="button" class="btn btn-danger btn-sm btn-validasi" data-id="${j.id}" data-status="ditolak">Tolak</button>
+    ` : '';
+
+    const tombolHapus = bolehHapus ? `
+      <button type="button" class="btn btn-danger btn-sm btn-hapus-jurnal" data-id="${j.id}" data-ekskul="${escapeHtml(j.ekskul?.nama_ekskul || 'Jurnal')}">🗑️ Hapus</button>
+    ` : '';
 
     return `
       <article class="jurnal-card">
@@ -226,8 +232,8 @@ function renderRiwayat(list) {
           <div class="jurnal-footer">
             ${ttdHtml}
             <div class="inline-actions">
-              <button class="btn btn-soft btn-sm btn-cetak-0304" data-id="${j.id}">🖨️ Absensi 03.04</button>
               ${tombolAdmin}
+              ${tombolHapus}
             </div>
           </div>
         </div>
@@ -476,8 +482,30 @@ export function initJurnalModule(context) {
     }
   });
 
-  // Delegasi tombol validasi & cetak 03.04 di daftar riwayat
+  // Delegasi tombol hapus, validasi & cetak 03.04 di daftar riwayat
   $('daftarRiwayatJurnal').addEventListener('click', async (e) => {
+    const btnHapus = e.target.closest('.btn-hapus-jurnal');
+    if (btnHapus) {
+      const id = Number(btnHapus.dataset.id);
+      const namaEkskul = btnHapus.dataset.ekskul || 'ini';
+      if (!confirm(`Hapus permanen jurnal ${namaEkskul} beserta data presensi santrinya?`)) return;
+
+      btnHapus.disabled = true;
+      btnHapus.textContent = 'Menghapus...';
+
+      const { error } = await supabase.rpc('hapus_jurnal_kegiatan', { p_jurnal_id: id });
+      if (error) {
+        btnHapus.disabled = false;
+        btnHapus.textContent = '🗑️ Hapus';
+        return alert('Gagal menghapus jurnal: ' + error.message);
+      }
+
+      showToast('Jurnal berhasil dihapus.');
+      await muatRiwayat();
+      ctx.onDataChanged?.();
+      return;
+    }
+
     const btnValid = e.target.closest('.btn-validasi');
     if (btnValid) {
       const { error } = await supabase
