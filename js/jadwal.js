@@ -4,6 +4,7 @@ import { cetakForm0301, cetakForm0302, cetakForm0303 } from './cetak.js';
 let ctx = { profile: null, onMasterChanged: () => {} };
 let cachedJadwal = [];
 let cachedPendaftaran = [];
+let cachedAdminPelatih = [];
 
 function bukaModalEditJadwal(item) {
   if (!$('modalEditJadwal') || !item) return;
@@ -23,6 +24,83 @@ function bukaModalEditJadwal(item) {
 
 function tutupModalEditJadwal() {
   $('modalEditJadwal')?.classList.add('hidden');
+}
+
+function renderAdminPilihPelatih(keyword = '') {
+  const selectEl = $('adminPilihPelatih');
+  const hintEl = $('hintAdminPelatih');
+  if (!selectEl) return;
+
+  const qRaw = (keyword || '').trim().toLowerCase();
+  const nilaiLama = selectEl.value;
+  let filtered = cachedAdminPelatih;
+  let aktif = false;
+
+  if (qRaw.length >= 3) {
+    aktif = true;
+    const qNorm = qRaw.replace(/['`]/g, '');
+    const matched = [];
+
+    for (const p of cachedAdminPelatih) {
+      const nNorm = (p.nama_lengkap || '').toLowerCase().replace(/['`]/g, '');
+      const words = nNorm.split(/[\s,.()]+/).filter(Boolean);
+      const eNorm = (p.email || '').toLowerCase();
+
+      if (nNorm.startsWith(qNorm)) {
+        matched.push({ rank: 0, p });
+      } else if (words.some((w) => w.startsWith(qNorm)) || eNorm.startsWith(qNorm)) {
+        matched.push({ rank: 1, p });
+      }
+    }
+
+    matched.sort((a, b) =>
+      a.rank - b.rank || (a.p.nama_lengkap || '').localeCompare(b.p.nama_lengkap || '', 'id')
+    );
+    filtered = matched.map((m) => m.p);
+  }
+
+  if (hintEl) {
+    if (qRaw.length > 0 && qRaw.length < 3) {
+      hintEl.textContent = 'Ketik minimal 3 huruf depan untuk menyaring nama...';
+      hintEl.style.color = '#64748b';
+      hintEl.classList.remove('hidden');
+    } else if (aktif && filtered.length === 0) {
+      hintEl.textContent = `Tidak ada akun pelatih dengan awalan "${keyword.trim()}".`;
+      hintEl.style.color = '#dc2626';
+      hintEl.classList.remove('hidden');
+    } else if (aktif && filtered.length === 1) {
+      hintEl.textContent = '✓ 1 akun ditemukan & otomatis dipilih.';
+      hintEl.style.color = '#0f766e';
+      hintEl.classList.remove('hidden');
+    } else if (aktif) {
+      hintEl.textContent = `Ditemukan ${filtered.length} akun cocok — silakan pilih di bawah.`;
+      hintEl.style.color = '#0f766e';
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.textContent = '';
+      hintEl.classList.add('hidden');
+    }
+  }
+
+  if (filtered.length === 0) {
+    selectEl.innerHTML = '<option value="">-- Akun pelatih tidak ditemukan --</option>';
+    return;
+  }
+
+  const labelAwal = aktif && filtered.length > 1
+    ? `-- Pilih dari ${filtered.length} akun cocok --`
+    : '-- Pilih Akun Pelatih --';
+
+  selectEl.innerHTML = `<option value="">${escapeHtml(labelAwal)}</option>` +
+    filtered
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.nama_lengkap)} (${escapeHtml(p.email)})</option>`)
+      .join('');
+
+  if (aktif && filtered.length === 1) {
+    selectEl.value = filtered[0].id;
+  } else if (nilaiLama && filtered.some((p) => p.id === nilaiLama)) {
+    selectEl.value = nilaiLama;
+  }
 }
 
 export async function muatJadwal() {
@@ -93,8 +171,8 @@ export async function muatMasterAdmin() {
   $('adminPilihEkskulPelatih').innerHTML = optEkskul || '<option value="">Belum ada ekskul</option>';
   $('adminPilihEkskulSiswa').innerHTML = optEkskul || '<option value="">Belum ada ekskul</option>';
 
-  $('adminPilihPelatih').innerHTML = (pelatih || [])
-    .map((p) => `<option value="${p.id}">${escapeHtml(p.nama_lengkap)} (${escapeHtml(p.email)})</option>`).join('');
+  cachedAdminPelatih = pelatih || [];
+  renderAdminPilihPelatih($('cariAdminPelatih')?.value || '');
 
   $('adminPilihSiswa').innerHTML = (siswa || [])
     .map((s) => `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas)}</option>`).join('');
@@ -258,7 +336,7 @@ export async function muatPendaftaran() {
           <div class="inline-actions">
             <button class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${p.id}">🖨️ Cetak PDF</button>
             ${p.status === 'menunggu' ? `
-              <button class="btn btn-success btn-sm btn-approve-daftar" data-id="${p.id}">✓ Setujui & Daftarkan</button>
+              <button class="btn btn-success btn-sm btn-approve-daftar" data-id="${p.id}">✓ Setujui &amp; Daftarkan</button>
               <button class="btn btn-danger btn-sm btn-reject-daftar" data-id="${p.id}">Tolak</button>
             ` : ''}
           </div>
@@ -398,6 +476,10 @@ async function setujuiSemuaPendaftaran() {
 export function initJadwalModule(context) {
   ctx = context;
 
+  $('cariAdminPelatih')?.addEventListener('input', (e) => {
+    renderAdminPilihPelatih(e.target.value);
+  });
+
   $('filterJadwalPesantren').addEventListener('change', muatJadwal);
   $('btnCetakJadwal0302').addEventListener('click', () => {
     const first = cachedJadwal[0] || {};
@@ -526,8 +608,11 @@ export function initJadwalModule(context) {
 
   $('formTugaskanPelatih').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const pelatihId = $('adminPilihPelatih').value;
+    if (!pelatihId) return showToast('Silakan pilih akun pelatih terlebih dahulu.');
+
     const { error } = await supabase.from('ekskul_pelatih').insert([{
-      pelatih_id: $('adminPilihPelatih').value,
+      pelatih_id: pelatihId,
       ekskul_id: Number($('adminPilihEkskulPelatih').value)
     }]);
     if (error) return alert(error.message);
