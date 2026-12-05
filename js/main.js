@@ -18,6 +18,76 @@ let activeUser = null;
 let activeProfile = null;
 let daftarPelatihCache = [];
 
+function saringDaftarPelatih(list, keyword) {
+  const qRaw = (keyword || '').trim().toLowerCase();
+  if (qRaw.length < 3) return { filtered: list, aktif: false, kurang: qRaw.length > 0 };
+
+  const qNorm = qRaw.replace(/['`]/g, '');
+  if (!qNorm) return { filtered: [], aktif: true, kurang: false };
+
+  const matched = [];
+  for (const item of list) {
+    const nNorm = (item.nama_lengkap || '').toLowerCase().replace(/['`]/g, '');
+    const words = nNorm.split(/[\s,.()]+/).filter(Boolean);
+
+    if (nNorm.startsWith(qNorm)) {
+      matched.push({ rank: 0, item });
+    } else if (words.some((w) => w.startsWith(qNorm))) {
+      matched.push({ rank: 1, item });
+    }
+  }
+
+  matched.sort((a, b) => a.rank - b.rank || (a.item.nama_lengkap || '').localeCompare(b.item.nama_lengkap || '', 'id'));
+  return { filtered: matched.map((m) => m.item), aktif: true, kurang: false };
+}
+
+function renderDropdownPelatih(selectEl, hintEl, keyword = '', placeholder = '-- Pilih Nama Anda --') {
+  if (!selectEl) return;
+  const nilaiLama = selectEl.value;
+  const { filtered, aktif, kurang } = saringDaftarPelatih(daftarPelatihCache, keyword);
+
+  if (hintEl) {
+    if (kurang) {
+      hintEl.textContent = 'Ketik minimal 3 huruf depan untuk menyaring nama...';
+      hintEl.style.color = '#64748b';
+      hintEl.classList.remove('hidden');
+    } else if (aktif && filtered.length === 0) {
+      hintEl.textContent = `Tidak ada nama pelatih dengan awalan "${keyword.trim()}".`;
+      hintEl.style.color = '#dc2626';
+      hintEl.classList.remove('hidden');
+    } else if (aktif && filtered.length === 1) {
+      hintEl.textContent = '✓ 1 nama ditemukan & otomatis dipilih.';
+      hintEl.style.color = '#0f766e';
+      hintEl.classList.remove('hidden');
+    } else if (aktif) {
+      hintEl.textContent = `Ditemukan ${filtered.length} nama cocok — silakan pilih di bawah.`;
+      hintEl.style.color = '#0f766e';
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.textContent = '';
+      hintEl.classList.add('hidden');
+    }
+  }
+
+  if (aktif && filtered.length === 0) {
+    selectEl.innerHTML = '<option value="">-- Nama tidak ditemukan --</option>';
+    return;
+  }
+
+  const labelAwal = aktif && filtered.length > 1
+    ? `-- Pilih dari ${filtered.length} nama cocok --`
+    : placeholder;
+
+  selectEl.innerHTML = `<option value="">${escapeHtml(labelAwal)}</option>` +
+    filtered.map((p) => `<option value="${escapeHtml(p.email)}">${escapeHtml(p.nama_lengkap)}</option>`).join('');
+
+  if (aktif && filtered.length === 1) {
+    selectEl.value = filtered[0].email;
+  } else if (nilaiLama && filtered.some((p) => p.email === nilaiLama)) {
+    selectEl.value = nilaiLama;
+  }
+}
+
 function switchView(viewId) {
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewId));
   document.querySelectorAll('.view-section').forEach((sec) => {
@@ -56,6 +126,7 @@ function tutupModalGantiSandi() {
 function bukaModalLupaSandi() {
   if (!$('modalLupaSandi')) return;
   $('formLupaSandi').reset();
+  if ($('cariLupaPelatih')) $('cariLupaPelatih').value = '';
   const infoEl = $('infoLupaSandi');
   if (infoEl) {
     infoEl.textContent = '';
@@ -63,12 +134,12 @@ function bukaModalLupaSandi() {
   }
   const selectLupa = $('lupaPilihPelatih');
   if (selectLupa && daftarPelatihCache.length > 0) {
-    selectLupa.innerHTML = '<option value="">-- Pilih Nama Anda --</option>' +
-      daftarPelatihCache.map((p) => `<option value="${escapeHtml(p.email)}">${escapeHtml(p.nama_lengkap)}</option>`).join('');
+    renderDropdownPelatih(selectLupa, $('hintLupaPelatih'), '', '-- Pilih Nama Anda --');
     const selectedLogin = $('loginPilihPelatih')?.value;
     if (selectedLogin) selectLupa.value = selectedLogin;
   }
   $('modalLupaSandi').classList.remove('hidden');
+  setTimeout(() => $('cariLupaPelatih')?.focus(), 50);
 }
 
 function tutupModalLupaSandi() {
@@ -86,10 +157,11 @@ async function muatDaftarPelatihLogin() {
   }
 
   daftarPelatihCache = data;
-  const opts = '<option value="">-- Pilih Nama Anda --</option>' +
-    data.map((p) => `<option value="${escapeHtml(p.email)}">${escapeHtml(p.nama_lengkap)}</option>`).join('');
-  selectEl.innerHTML = opts;
-  if ($('lupaPilihPelatih')) $('lupaPilihPelatih').innerHTML = opts;
+  const kwLogin = $('cariLoginPelatih')?.value || '';
+  renderDropdownPelatih(selectEl, $('hintLoginPelatih'), kwLogin, '-- Pilih Nama Anda --');
+  if ($('lupaPilihPelatih')) {
+    renderDropdownPelatih($('lupaPilihPelatih'), $('hintLupaPelatih'), '', '-- Pilih Nama Anda --');
+  }
 }
 
 function setLoginMode(mode) {
@@ -220,9 +292,18 @@ async function masukKeAplikasi(user) {
 function tampilkanLogin() {
   $('loginSection').classList.remove('hidden');
   $('appSection').classList.add('hidden');
+  if ($('cariLoginPelatih')) $('cariLoginPelatih').value = '';
   setLoginMode('pelatih');
   muatDaftarPelatihLogin();
 }
+
+// Event Listener Pencarian Cepat 3 Huruf Depan (Login & Lupa Sandi)
+$('cariLoginPelatih')?.addEventListener('input', (e) => {
+  renderDropdownPelatih($('loginPilihPelatih'), $('hintLoginPelatih'), e.target.value, '-- Pilih Nama Anda --');
+});
+$('cariLupaPelatih')?.addEventListener('input', (e) => {
+  renderDropdownPelatih($('lupaPilihPelatih'), $('hintLupaPelatih'), e.target.value, '-- Pilih Nama Anda --');
+});
 
 // Event Listener Switch Mode Login
 document.querySelectorAll('[data-login-mode]').forEach((btn) => {
@@ -435,6 +516,7 @@ $('btnLogout').addEventListener('click', async () => {
   await supabase.auth.signOut();
   location.reload();
 });
+
 // Sinkronisasi otomatis jika akun login berubah di tab browser lain
 supabase.auth.onAuthStateChange((event, session) => {
   if (event === 'SIGNED_OUT' && activeUser) {
@@ -444,6 +526,7 @@ supabase.auth.onAuthStateChange((event, session) => {
     setTimeout(() => location.reload(), 600);
   }
 });
+
 // Boot
 (async () => {
   const { data: { session } } = await supabase.auth.getSession();
