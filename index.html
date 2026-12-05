@@ -114,6 +114,9 @@
       <div class="sidebar-footer">
         <a href="daftar.html" target="_blank" class="btn btn-soft btn-sm btn-block" style="margin-bottom:8px;">
           Buka Form Santri ↗
+          <button type="button" id="btnBukaGantiSandi" class="btn btn-ghost btn-sm btn-block" style="margin-bottom:8px; color:#e2e8f0; border-color:rgba(255,255,255,0.18);">
+          🔑 Ganti Kata Sandi
+        </button>
         </a>
         <div class="user-card">
           <div class="user-avatar" id="userAvatarInitial">A</div>
@@ -153,6 +156,15 @@
 
         <!-- ==================== VIEW 1: DASHBOARD ==================== -->
         <section id="viewDashboard" class="view-section active">
+          <div id="bannerGantiSandi" class="card hidden" style="background:#fffbeb; border:1px solid #fcd34d; padding:14px 18px;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+              <div>
+                <strong style="color:#92400e;">⚠️ Anda masih menggunakan kata sandi standar (12345678)</strong>
+                <div class="muted" style="color:#78350f; font-size:0.88rem;">Segera ubah kata sandi Anda demi keamanan akun. Status perubahan otomatis tercatat di Admin.</div>
+              </div>
+              <button type="button" id="btnBannerGantiSandi" class="btn btn-primary btn-sm">🔑 Ubah Sekarang</button>
+            </div>
+          </div>
           <div class="stats-grid">
             <div class="stat-card">
               <span class="stat-label">Ekskul Aktif</span>
@@ -486,6 +498,43 @@
 
           <!-- Panel Kelola Master Data (Khusus Admin) -->
           <div class="admin-only hidden">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>Monitoring &amp; Manajemen Kata Sandi Pelatih</h3>
+                  <p class="muted">Pantau pelatih yang sudah mengganti kata sandi, lihat riwayat perubahan terbaru, atau reset sandi jika lupa.</p>
+                </div>
+                <div class="inline-actions">
+                  <span id="ringkasanGantiSandi" class="badge badge-disetujui">0/0 Sudah Ganti</span>
+                  <button type="button" id="btnMuatAkunPelatih" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>No</th>
+                      <th>Nama Pelatih</th>
+                      <th>Cabang Ekskul</th>
+                      <th>Status Sandi</th>
+                      <th>Terakhir Diubah</th>
+                      <th>Aksi Admin</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabelAkunPelatihBody">
+                    <tr><td colspan="6" class="empty-state">Memuat daftar akun pelatih...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <hr class="divider" />
+
+              <h4 style="margin:0 0 10px; font-size:0.95rem;">Riwayat Perubahan Sandi Terbaru</h4>
+              <div id="listLogGantiSandi" class="mini-list">
+                <p class="empty-state">Belum ada riwayat perubahan kata sandi.</p>
+              </div>
+            </div>
             <div class="grid-2">
               <div class="card">
                 <h3>Tambah Cabang & Jadwal Ekskul</h3>
@@ -801,7 +850,40 @@
       </main>
     </div>
   </div>
+<!-- ==================== MODAL GANTI KATA SANDI ==================== -->
+  <div id="modalGantiSandi" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+    <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:430px; margin:0; padding:24px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">🔑 Ganti Kata Sandi</h3>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Kata sandi baru langsung aktif &amp; perubahannya tercatat di Admin.</p>
+          </div>
+          <button type="button" id="btnTutupModalSandi" class="icon-btn" aria-label="Tutup">✕</button>
+        </div>
 
+        <form id="formGantiSandi">
+          <div class="form-group">
+            <label for="inputSandiLama">Kata Sandi Lama *</label>
+            <input type="password" id="inputSandiLama" placeholder="Masukkan kata sandi saat ini" required />
+          </div>
+          <div class="form-group">
+            <label for="inputSandiBaru">Kata Sandi Baru (minimal 6 karakter) *</label>
+            <input type="password" id="inputSandiBaru" placeholder="Minimal 6 karakter" minlength="6" required />
+          </div>
+          <div class="form-group">
+            <label for="inputSandiKonfirmasi">Ulangi Kata Sandi Baru *</label>
+            <input type="password" id="inputSandiKonfirmasi" placeholder="Ketik ulang kata sandi baru" minlength="6" required />
+          </div>
+          <p id="errorGantiSandi" class="error-text hidden" style="margin-bottom:12px;"></p>
+          <div class="inline-actions" style="justify-content:flex-end;">
+            <button type="button" id="btnBatalGantiSandi" class="btn btn-ghost">Batal</button>
+            <button type="submit" id="btnSimpanGantiSandi" class="btn btn-primary">Simpan Sandi Baru</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="js/main.js"></script>
