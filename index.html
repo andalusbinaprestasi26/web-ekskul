@@ -323,15 +323,25 @@
                 <span id="gpsText">Mendeteksi lokasi GPS perangkat...</span>
               </div>
 
-              <label for="inputFoto" class="upload-zone">
+              <div class="upload-zone" style="cursor:default;">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                   <circle cx="12" cy="13" r="4"/>
                 </svg>
-                <strong>Ambil Foto Kamera / Pilih dari Galeri</strong>
+                <strong>Pilih Sumber Foto Dokumentasi</strong>
                 <span id="fotoStatusText" class="muted">Otomatis dikompres & diberi stempel lokasi + waktu WIB</span>
-                <input type="file" id="inputFoto" accept="image/*" required />
-              </label>
+
+                <div class="inline-actions" style="justify-content:center; margin-top:12px; flex-wrap:wrap;">
+                  <label class="btn btn-primary" style="cursor:pointer;">
+                    📷 Buka Kamera
+                    <input type="file" id="inputFotoKamera" accept="image/*" capture="environment" style="display:none;" />
+                  </label>
+                  <label class="btn btn-soft" style="cursor:pointer;">
+                    🖼️ Pilih dari Galeri / File
+                    <input type="file" id="inputFoto" accept="image/*" style="display:none;" />
+                  </label>
+                </div>
+              </div>
 
               <div id="fotoPreviewWrap" class="preview-wrap hidden">
                 <img id="fotoPreview" class="foto-preview" alt="Pratinjau foto berstempel" />
