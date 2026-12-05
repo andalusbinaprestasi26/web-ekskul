@@ -16,6 +16,7 @@ let modulesInitialized = false;
 let loginMode = 'pelatih';
 let activeUser = null;
 let activeProfile = null;
+let daftarPelatihCache = [];
 
 function switchView(viewId) {
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewId));
@@ -28,6 +29,11 @@ function switchView(viewId) {
   const [title, subtitle] = VIEW_META[viewId] || ['Portal Ekstrakurikuler', ''];
   $('pageTitle').textContent = title;
   $('pageSubtitle').textContent = subtitle;
+
+  // Muat ulang data sandi pelatih otomatis saat Admin membuka tab Jadwal & Master Data
+  if (viewId === 'viewJadwal' && activeProfile?.role === 'admin') {
+    jadwalMod.muatAkunPelatihAdmin?.();
+  }
 
   $('sidebar').classList.remove('open');
   $('sidebarBackdrop').classList.add('hidden');
@@ -47,6 +53,28 @@ function tutupModalGantiSandi() {
   $('modalGantiSandi')?.classList.add('hidden');
 }
 
+function bukaModalLupaSandi() {
+  if (!$('modalLupaSandi')) return;
+  $('formLupaSandi').reset();
+  const infoEl = $('infoLupaSandi');
+  if (infoEl) {
+    infoEl.textContent = '';
+    infoEl.classList.add('hidden');
+  }
+  const selectLupa = $('lupaPilihPelatih');
+  if (selectLupa && daftarPelatihCache.length > 0) {
+    selectLupa.innerHTML = '<option value="">-- Pilih Nama Anda --</option>' +
+      daftarPelatihCache.map((p) => `<option value="${escapeHtml(p.email)}">${escapeHtml(p.nama_lengkap)}</option>`).join('');
+    const selectedLogin = $('loginPilihPelatih')?.value;
+    if (selectedLogin) selectLupa.value = selectedLogin;
+  }
+  $('modalLupaSandi').classList.remove('hidden');
+}
+
+function tutupModalLupaSandi() {
+  $('modalLupaSandi')?.classList.add('hidden');
+}
+
 async function muatDaftarPelatihLogin() {
   const selectEl = $('loginPilihPelatih');
   if (!selectEl) return;
@@ -57,8 +85,11 @@ async function muatDaftarPelatihLogin() {
     return;
   }
 
-  selectEl.innerHTML = '<option value="">-- Pilih Nama Anda --</option>' +
+  daftarPelatihCache = data;
+  const opts = '<option value="">-- Pilih Nama Anda --</option>' +
     data.map((p) => `<option value="${escapeHtml(p.email)}">${escapeHtml(p.nama_lengkap)}</option>`).join('');
+  selectEl.innerHTML = opts;
+  if ($('lupaPilihPelatih')) $('lupaPilihPelatih').innerHTML = opts;
 }
 
 function setLoginMode(mode) {
@@ -153,7 +184,6 @@ async function masukKeAplikasi(user) {
     el.classList.toggle('hidden', !isAdmin);
   });
 
-  // Tampilkan banner pengingat ganti sandi khusus Pelatih yang masih memakai sandi awal
   const banner = $('bannerGantiSandi');
   if (banner) {
     const perluGanti = !isAdmin && !profile.sudah_ganti_sandi;
@@ -228,7 +258,61 @@ $('btnCopyDaftarLink').addEventListener('click', async () => {
   }
 });
 
-// Event Listener Modal Ganti Kata Sandi (Sidebar, Topbar, dan Banner Dashboard)
+// Event Listener Modal Lupa Kata Sandi (Halaman Login Depan)
+$('btnBukaLupaSandi')?.addEventListener('click', () => {
+  if (loginMode === 'admin') {
+    alert('Untuk reset kata sandi Admin, silakan ubah langsung melalui dashboard Supabase → Authentication → Users.');
+    return;
+  }
+  bukaModalLupaSandi();
+});
+$('btnTutupModalLupa')?.addEventListener('click', tutupModalLupaSandi);
+$('btnBatalLupaSandi')?.addEventListener('click', tutupModalLupaSandi);
+$('modalLupaSandi')?.addEventListener('click', (e) => {
+  if (e.target === $('modalLupaSandi')) tutupModalLupaSandi();
+});
+
+$('formLupaSandi')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = $('lupaPilihPelatih').value;
+  const catatan = $('lupaCatatan').value.trim();
+  const infoEl = $('infoLupaSandi');
+  const btn = $('btnKirimLupaSandi');
+
+  if (!email) {
+    infoEl.textContent = 'Silakan pilih nama pelatih terlebih dahulu.';
+    infoEl.style.color = '#dc2626';
+    infoEl.classList.remove('hidden');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Mengirim...';
+  infoEl.classList.add('hidden');
+
+  try {
+    const { error } = await supabase.rpc('ajukan_reset_sandi', {
+      p_email: email,
+      p_catatan: catatan || 'Lupa kata sandi'
+    });
+    if (error) throw error;
+
+    infoEl.textContent = '✅ Permintaan reset sandi sudah masuk ke Admin Bina Prestasi. Setelah direset oleh Admin, silakan masuk kembali menggunakan sandi baru dari Admin.';
+    infoEl.style.color = '#0f766e';
+    infoEl.classList.remove('hidden');
+    showToast('Permintaan reset sandi berhasil dikirim ke Admin!');
+    $('lupaCatatan').value = '';
+  } catch (err) {
+    infoEl.textContent = 'Gagal mengirim permintaan: ' + (err.message || 'Coba lagi.');
+    infoEl.style.color = '#dc2626';
+    infoEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Kirim Permintaan ke Admin';
+  }
+});
+
+// Event Listener Modal Ganti Kata Sandi (Di dalam Portal)
 $('btnBukaGantiSandi')?.addEventListener('click', bukaModalGantiSandi);
 $('btnTopbarGantiSandi')?.addEventListener('click', bukaModalGantiSandi);
 $('btnBannerGantiSandi')?.addEventListener('click', bukaModalGantiSandi);
@@ -285,9 +369,10 @@ $('formGantiSandi')?.addEventListener('submit', async (e) => {
     });
     if (errUpdate) throw errUpdate;
 
-    // Kirim catatan perubahan sandi agar otomatis masuk ke panel Admin
     const { error: errLog } = await supabase.rpc('catat_ganti_sandi');
-    if (errLog) console.warn('Catatan log sandi:', errLog.message);
+    if (errLog) {
+      throw new Error('Kata sandi berhasil berubah, tetapi gagal tercatat ke Admin (' + errLog.message + ').');
+    }
 
     if (activeProfile) activeProfile.sudah_ganti_sandi = true;
     $('bannerGantiSandi')?.classList.add('hidden');
@@ -337,7 +422,7 @@ $('loginForm').addEventListener('submit', async (e) => {
 
   if (error) {
     errEl.textContent = loginMode === 'pelatih'
-      ? 'Kata sandi salah. Silakan coba lagi.'
+      ? 'Kata sandi salah. Jika lupa, klik "Lupa kata sandi?" di atas.'
       : 'Email atau kata sandi salah.';
     errEl.classList.remove('hidden');
     return;
