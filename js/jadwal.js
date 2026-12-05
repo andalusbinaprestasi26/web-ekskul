@@ -5,6 +5,26 @@ let ctx = { profile: null, onMasterChanged: () => {} };
 let cachedJadwal = [];
 let cachedPendaftaran = [];
 
+function bukaModalEditJadwal(item) {
+  if (!$('modalEditJadwal') || !item) return;
+  $('editEkskulId').value = item.id;
+  $('editNamaEkskul').value = item.nama_ekskul || '';
+  $('editProgramEkskul').value = item.program_eskul || '';
+  $('editHariEkskul').value = item.hari_latihan || '';
+  $('editJamEkskul').value = item.jam_latihan || '';
+  $('editLokasiEkskul').value = item.lokasi || '';
+  $('editKelasEkskul').value = item.target_kelas || '';
+  $('editPesantrenEkskul').value = item.pesantren || 'Putra';
+  $('editSemesterEkskul').value = item.semester || 'Ganjil';
+  $('editTahunEkskul').value = item.tahun_ajaran || '2026/2027';
+  $('modalEditJadwal').classList.remove('hidden');
+  setTimeout(() => $('editHariEkskul')?.focus(), 50);
+}
+
+function tutupModalEditJadwal() {
+  $('modalEditJadwal')?.classList.add('hidden');
+}
+
 export async function muatJadwal() {
   const filterUnit = $('filterJadwalPesantren').value;
   const tbody = $('tabelJadwalBody');
@@ -49,7 +69,14 @@ export async function muatJadwal() {
       <td>${escapeHtml(e.nama_pelatih_gabung)}</td>
       <td>${escapeHtml(e.lokasi || '-')}</td>
       <td>${escapeHtml(e.jam_latihan || '-')}</td>
-      ${isAdmin ? `<td><button class="btn btn-danger btn-sm btn-hapus-ekskul" data-id="${e.id}">Hapus</button></td>` : ''}
+      ${isAdmin ? `
+        <td>
+          <div class="inline-actions" style="flex-wrap:nowrap;">
+            <button type="button" class="btn btn-soft btn-sm btn-edit-ekskul" data-id="${e.id}">✏️ Edit</button>
+            <button type="button" class="btn btn-danger btn-sm btn-hapus-ekskul" data-id="${e.id}">Hapus</button>
+          </div>
+        </td>
+      ` : ''}
     </tr>
   `).join('');
 }
@@ -307,6 +334,53 @@ export function initJadwalModule(context) {
     });
   });
 
+  // Modal Edit Jadwal Ekstrakurikuler (Khusus Admin)
+  $('btnTutupModalEditJadwal')?.addEventListener('click', tutupModalEditJadwal);
+  $('btnBatalEditJadwal')?.addEventListener('click', tutupModalEditJadwal);
+  $('modalEditJadwal')?.addEventListener('click', (e) => {
+    if (e.target === $('modalEditJadwal')) tutupModalEditJadwal();
+  });
+
+  $('formEditJadwal')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = Number($('editEkskulId').value);
+    if (!id) return;
+
+    const btn = $('btnSimpanEditJadwal');
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+
+    try {
+      const { error } = await supabase
+        .from('ekskul')
+        .update({
+          nama_ekskul: $('editNamaEkskul').value.trim(),
+          program_eskul: $('editProgramEkskul').value.trim() || null,
+          hari_latihan: $('editHariEkskul').value.trim() || null,
+          jam_latihan: $('editJamEkskul').value.trim() || null,
+          lokasi: $('editLokasiEkskul').value.trim() || null,
+          target_kelas: $('editKelasEkskul').value.trim() || null,
+          pesantren: $('editPesantrenEkskul').value,
+          semester: $('editSemesterEkskul').value,
+          tahun_ajaran: $('editTahunEkskul').value.trim() || '2026/2027'
+        })
+        .eq('id', id);
+
+      if (error) throw error;
+
+      tutupModalEditJadwal();
+      showToast('Jadwal ekstrakurikuler berhasil diperbarui!');
+      await muatJadwal();
+      await muatMasterAdmin();
+      ctx.onMasterChanged();
+    } catch (err) {
+      alert('Gagal menyimpan perubahan: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Simpan Perubahan';
+    }
+  });
+
   // Refresh & Reset Kata Sandi Pelatih (Khusus Admin)
   $('btnMuatAkunPelatih')?.addEventListener('click', muatAkunPelatihAdmin);
   $('tabelAkunPelatihBody')?.addEventListener('click', async (e) => {
@@ -337,6 +411,13 @@ export function initJadwalModule(context) {
   });
 
   $('tabelJadwalBody').addEventListener('click', async (e) => {
+    const btnEdit = e.target.closest('.btn-edit-ekskul');
+    if (btnEdit) {
+      const item = cachedJadwal.find((x) => x.id === Number(btnEdit.dataset.id));
+      if (item) bukaModalEditJadwal(item);
+      return;
+    }
+
     const btn = e.target.closest('.btn-hapus-ekskul');
     if (!btn) return;
     if (!confirm('Nonaktifkan cabang ekskul ini dari jadwal aktif?')) return;
