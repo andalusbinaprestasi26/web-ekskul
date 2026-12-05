@@ -69,11 +69,16 @@
     </div>
   </section>
 
-  <!-- ==================== APLIKASI UTAMA ==================== -->
+ <!-- ==================== APLIKASI UTAMA ==================== -->
   <div id="appSection" class="app-shell hidden">
 
     <!-- Backdrop Mobile Sidebar -->
-   <div class="brand-group">
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- SIDEBAR NAVIGASI -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-group">
           <div class="brand-icon-sm" style="background:transparent; box-shadow:none; padding:0;">
             <img src="logo.png" alt="Logo Al-Andalus" style="width:100%; height:100%; object-fit:contain;" />
           </div>
@@ -82,24 +87,8 @@
             <div class="brand-sub">Portal Ekstrakurikuler</div>
           </div>
         </div>
-
-    <!-- SIDEBAR NAVIGASI -->
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-header">
-        <div class="brand-group">
-          <div class="brand-icon-sm">
-            <div class="brand-icon-sm" style="background:transparent; box-shadow:none; padding:0;">
-         <img src="logo.png" alt="Logo Al-Andalus" style="width:100%; height:100%; object-fit:contain;" />
-       </div>
-          </div>
-          <div>
-            <div class="brand-title">Bina Prestasi</div>
-            <div class="brand-sub">Portal Ekstrakurikuler</div>
-          </div>
-        </div>
         <button id="btnCloseSidebar" class="icon-btn mobile-only" aria-label="Tutup menu">✕</button>
       </div>
-
       <nav class="sidebar-nav">
         <div class="nav-label">Menu Utama</div>
         <button class="nav-item active" data-view="viewDashboard">
