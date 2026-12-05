@@ -12,7 +12,7 @@
 </head>
 <body>
 
- <!-- ==================== HALAMAN LOGIN ==================== -->
+  <!-- ==================== HALAMAN LOGIN ==================== -->
   <section id="loginSection" class="auth-wrapper">
     <div class="auth-card">
       <div class="brand-logo">
@@ -121,7 +121,13 @@
             <div id="userNameDisplay" class="user-name">-</div>
             <span id="userRoleBadge" class="role-pill">pelatih</span>
           </div>
-          <button id="btnLogout" class="icon-btn" title="Keluar" aria-label="Keluar">⏻</button>
+          <button id="btnLogout" class="icon-btn" title="Keluar" aria-label="Keluar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+          </button>
         </div>
       </div>
     </aside>
@@ -188,16 +194,16 @@
                   <div><strong>Input Jurnal & Presensi</strong><small>Catat sesi, foto GPS & TTD</small></div>
                 </button>
                 <button class="quick-btn" data-goto="viewRiwayat">
-                  <span>🖨️</span>
-                  <div><strong>Cetak Jurnal & Absensi</strong><small>Format AIS-FRM-DPA.03.04 & 03.06</small></div>
+                  <span>🗂️</span>
+                  <div><strong>Riwayat Jurnal & Absensi</strong><small>Lihat rekap sesi & kehadiran santri</small></div>
                 </button>
                 <button class="quick-btn" data-goto="viewJadwal">
                   <span>📅</span>
-                  <div><strong>Lihat & Cetak Jadwal</strong><small>Format AIS-FRM-DPA.03.02</small></div>
+                  <div><strong>Jadwal Kegiatan Ekskul</strong><small>Lihat jadwal, pembina & tempat latihan</small></div>
                 </button>
                 <button class="quick-btn" data-goto="viewBinaPrestasi">
                   <span>🏆</span>
-                  <div><strong>Program Lomba & Prestasi</strong><small>Format AIS-FRM-DPA.03.07 & 03.08</small></div>
+                  <div><strong>Program Lomba & Prestasi</strong><small>Agenda perlombaan & catatan prestasi santri</small></div>
                 </button>
               </div>
             </div>
@@ -223,10 +229,9 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2>Informasi Pertemuan (AIS-FRM-DPA.03.04 & 03.06)</h2>
+                  <h2>Informasi Pertemuan</h2>
                   <p class="muted">Nomor pertemuan otomatis mengikuti riwayat terakhir cabang ekskul.</p>
                 </div>
-                <span class="doc-code-pill">03.04 • 03.06</span>
               </div>
 
               <div class="grid-3">
@@ -398,7 +403,7 @@
               </div>
               <div class="filter-actions">
                 <button id="btnMuatRiwayat" class="btn btn-primary">Terapkan</button>
-                <button id="btnCetakJurnal0306" class="btn btn-soft">🖨️ Cetak Form 03.06</button>
+                <button id="btnCetakJurnal0306" class="btn btn-soft admin-only hidden">🖨️ Cetak Jurnal</button>
                 <button id="btnExportExcel" class="btn btn-success admin-only hidden">📥 Excel</button>
               </div>
             </div>
@@ -436,8 +441,8 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h2>Jadwal Kegiatan Ekstrakurikuler (AIS-FRM-DPA.03.02)</h2>
-                <p class="muted">Daftar resmi cabang ekstrakurikuler, jadwal latihan, tempat, dan pelatih.</p>
+                <h2>Jadwal Kegiatan Ekstrakurikuler</h2>
+                <p class="muted">Daftar cabang ekstrakurikuler, jadwal latihan, tempat, dan pelatih.</p>
               </div>
               <div class="inline-actions">
                 <select id="filterJadwalPesantren" style="width:auto;">
@@ -445,7 +450,7 @@
                   <option value="Putra">Putra</option>
                   <option value="Putri">Putri</option>
                 </select>
-                <button id="btnCetakJadwal0302" class="btn btn-soft btn-sm">🖨️ Cetak Form 03.02</button>
+                <button id="btnCetakJadwal0302" class="btn btn-soft btn-sm admin-only hidden">🖨️ Cetak Jadwal</button>
               </div>
             </div>
 
@@ -604,7 +609,7 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h2>Pendaftaran & Angket Minat Santri (03.01 & 03.03)</h2>
+                <h2>Pendaftaran & Angket Minat Santri</h2>
                 <p class="muted">Menyetujui pendaftar otomatis memasukkan santri ke master data & daftar presensi ekskul pilihannya.</p>
               </div>
               <div class="inline-actions">
@@ -627,17 +632,17 @@
         <!-- ==================== VIEW 6: PROGRAM LOMBA & PRESTASI ==================== -->
         <section id="viewBinaPrestasi" class="view-section hidden">
           <div class="sub-tabs">
-            <button class="sub-tab-btn active" data-subtab="subProgramLomba">🗓️ Program Perlombaan (03.07)</button>
-            <button class="sub-tab-btn" data-subtab="subDaftarPrestasi">🏅 Daftar Prestasi Santri (03.08)</button>
+            <button class="sub-tab-btn active" data-subtab="subProgramLomba">🗓️ Program Perlombaan</button>
+            <button class="sub-tab-btn" data-subtab="subDaftarPrestasi">🏅 Daftar Prestasi Santri</button>
           </div>
 
-          <!-- SUB-TAB A: PROGRAM PERLOMBAAN (03.07) -->
+          <!-- SUB-TAB A: PROGRAM PERLOMBAAN -->
           <div id="subProgramLomba" class="subtab-content active">
             <div class="card admin-only hidden">
               <div class="card-head">
                 <div>
                   <h2>Tambah Program Perlombaan Santri</h2>
-                  <p class="muted">Centang bulan rencana pelaksanaan untuk mengisi matriks 12 bulan (AIS-FRM-DPA.03.07).</p>
+                  <p class="muted">Centang bulan rencana pelaksanaan untuk mengisi jadwal 12 bulan.</p>
                 </div>
               </div>
               <form id="formTambahLomba">
@@ -666,13 +671,13 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2>Matriks Program Perlombaan (AIS-FRM-DPA.03.07)</h2>
+                  <h2>Matriks Program Perlombaan</h2>
                   <p class="muted">Jadwal rencana keikutsertaan lomba sepanjang tahun.</p>
                 </div>
                 <div class="inline-actions">
                   <input type="text" id="filterPeriodeLomba" value="2026/2027" style="width:120px;" placeholder="Periode" />
                   <button id="btnMuatLomba" class="btn btn-ghost btn-sm">Filter</button>
-                  <button id="btnCetakLomba0307" class="btn btn-soft btn-sm">🖨️ Cetak Form 03.07</button>
+                  <button id="btnCetakLomba0307" class="btn btn-soft btn-sm admin-only hidden">🖨️ Cetak Program Lomba</button>
                 </div>
               </div>
 
@@ -697,13 +702,13 @@
             </div>
           </div>
 
-          <!-- SUB-TAB B: DAFTAR PRESTASI SANTRI (03.08) -->
+          <!-- SUB-TAB B: DAFTAR PRESTASI SANTRI -->
           <div id="subDaftarPrestasi" class="subtab-content hidden">
             <div class="card admin-only hidden">
               <div class="card-head">
                 <div>
                   <h2>Catat Prestasi Santri Baru</h2>
-                  <p class="muted">Mendukung unggah foto piala/sertifikat ke Google Drive (AIS-FRM-DPA.03.08).</p>
+                  <p class="muted">Mendukung unggah foto piala/sertifikat ke Google Drive.</p>
                 </div>
               </div>
               <form id="formTambahPrestasi">
@@ -750,7 +755,7 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2>Daftar Prestasi Santri (AIS-FRM-DPA.03.08)</h2>
+                  <h2>Daftar Prestasi Santri</h2>
                   <p class="muted">Arsip pencapaian lomba yang dapat dicari per tahun ajaran.</p>
                 </div>
                 <div class="inline-actions">
@@ -758,7 +763,7 @@
                   <input type="text" id="filterPeriodePrestasi" value="2026/2027" style="width:110px;" placeholder="Tahun" />
                   <button id="btnMuatPrestasi" class="btn btn-ghost btn-sm">Cari</button>
                   <button id="btnExportPrestasi" class="btn btn-success btn-sm">📥 Excel</button>
-                  <button id="btnCetakPrestasi0308" class="btn btn-soft btn-sm">🖨️ Cetak Form 03.08</button>
+                  <button id="btnCetakPrestasi0308" class="btn btn-soft btn-sm admin-only hidden">🖨️ Cetak Daftar Prestasi</button>
                 </div>
               </div>
 
