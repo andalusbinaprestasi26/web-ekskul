@@ -1,0 +1,390 @@
+import { supabase, $, showToast, escapeHtml, formatTanggalSingkatID } from './config.js';
+import { cetakForm0301, cetakForm0302, cetakForm0303 } from './cetak.js';
+
+let ctx = { profile: null, onMasterChanged: () => {} };
+let cachedJadwal = [];
+let cachedPendaftaran = [];
+
+export async function muatJadwal() {
+  const filterUnit = $('filterJadwalPesantren').value;
+  const tbody = $('tabelJadwalBody');
+  tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Memuat jadwal...</td></tr>';
+
+  let query = supabase
+    .from('ekskul')
+    .select(`
+      id, nama_ekskul, hari_latihan, jam_latihan, lokasi, pesantren, jenjang,
+      program_eskul, target_kelas, semester, tahun_ajaran,
+      ekskul_pelatih (pelatih:pelatih_id (nama_lengkap))
+    `)
+    .eq('aktif', true)
+    .order('nama_ekskul');
+
+  if (filterUnit) query = query.eq('pesantren', filterUnit);
+
+  const { data, error } = await query;
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-state">${escapeHtml(error.message)}</td></tr>`;
+    return;
+  }
+
+  const isAdmin = ctx.profile.role === 'admin';
+  cachedJadwal = (data || []).map((e) => ({
+    ...e,
+    nama_pelatih_gabung: (e.ekskul_pelatih || []).map((x) => x.pelatih?.nama_lengkap).filter(Boolean).join(', ') || '-'
+  }));
+
+  if (cachedJadwal.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Belum ada jadwal ekstrakurikuler.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = cachedJadwal.map((e, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td>${escapeHtml(e.hari_latihan || '-')}</td>
+      <td>${escapeHtml(e.program_eskul || '-')}</td>
+      <td><strong>${escapeHtml(e.nama_ekskul)}</strong><div class="muted">${escapeHtml(e.pesantren || 'Putra')}</div></td>
+      <td>${escapeHtml(e.target_kelas || '-')}</td>
+      <td>${escapeHtml(e.nama_pelatih_gabung)}</td>
+      <td>${escapeHtml(e.lokasi || '-')}</td>
+      <td>${escapeHtml(e.jam_latihan || '-')}</td>
+      ${isAdmin ? `<td><button class="btn btn-danger btn-sm btn-hapus-ekskul" data-id="${e.id}">Hapus</button></td>` : ''}
+    </tr>
+  `).join('');
+}
+
+export async function muatMasterAdmin() {
+  if (ctx.profile.role !== 'admin') return;
+  const [{ data: ekskul }, { data: pelatih }, { data: siswa }] = await Promise.all([
+    supabase.from('ekskul').select('id, nama_ekskul').eq('aktif', true).order('nama_ekskul'),
+    supabase.from('profiles').select('id, nama_lengkap, email').order('nama_lengkap'),
+    supabase.from('siswa').select('id, nama_siswa, kelas').eq('aktif', true).order('nama_siswa')
+  ]);
+
+  const optEkskul = (ekskul || []).map((e) => `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}</option>`).join('');
+  $('adminPilihEkskulPelatih').innerHTML = optEkskul || '<option value="">Belum ada ekskul</option>';
+  $('adminPilihEkskulSiswa').innerHTML = optEkskul || '<option value="">Belum ada ekskul</option>';
+
+  $('adminPilihPelatih').innerHTML = (pelatih || [])
+    .map((p) => `<option value="${p.id}">${escapeHtml(p.nama_lengkap)} (${escapeHtml(p.email)})</option>`).join('');
+
+  $('adminPilihSiswa').innerHTML = (siswa || [])
+    .map((s) => `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas)}</option>`).join('');
+}
+
+export async function muatPendaftaran() {
+  if (ctx.profile.role !== 'admin') return;
+  const status = $('filterStatusDaftar').value;
+  const container = $('daftarPendaftaranList');
+  container.innerHTML = '<p class="empty-state">Memuat data pendaftaran...</p>';
+
+  let query = supabase
+    .from('pendaftaran_ekskul')
+    .select(`
+      *,
+      ekskul1:ekskul_1_id (id, nama_ekskul),
+      ekskul2:ekskul_2_id (id, nama_ekskul),
+      ekskul3:ekskul_3_id (id, nama_ekskul)
+    `)
+    .order('created_at', { ascending: false });
+
+  if (status) query = query.eq('status', status);
+
+  const { data, error } = await query;
+  if (error) {
+    container.innerHTML = `<p class="empty-state">${escapeHtml(error.message)}</p>`;
+    return;
+  }
+
+  cachedPendaftaran = data || [];
+  updateBadgePending();
+
+  if (cachedPendaftaran.length === 0) {
+    container.innerHTML = '<p class="empty-state">Belum ada formulir masuk pada filter ini.</p>';
+    return;
+  }
+
+  container.innerHTML = cachedPendaftaran.map((p) => {
+    const labelForm = p.jenis_form === 'angket_minat' ? 'Angket Minat' : 'Pendaftaran Program';
+    const pilihan = [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul].filter(Boolean);
+    return `
+      <div class="card mb-0" style="padding:16px;">
+        <div class="jurnal-top">
+          <div>
+            <div class="jurnal-title">${escapeHtml(p.nama_lengkap)} <span class="muted">(${escapeHtml(p.kelas)}${p.nis ? ` • ${escapeHtml(p.nis)}` : ''})</span></div>
+            <div class="muted">${labelForm} • TA ${escapeHtml(p.tahun_ajaran)} • Dikirim ${escapeHtml(formatTanggalSingkatID(p.created_at))}</div>
+          </div>
+          <span class="badge badge-${escapeHtml(p.status)}">${escapeHtml(p.status)}</span>
+        </div>
+
+        <p style="margin-top:8px;"><strong>Pilihan Ekskul:</strong> ${pilihan.map((x, idx) => `${idx + 1}. ${escapeHtml(x)}`).join(' &nbsp;|&nbsp; ') || '-'}</p>
+        ${p.alasan ? `<p class="muted" style="margin-top:4px;"><strong>Alasan:</strong> ${escapeHtml(p.alasan)}</p>` : ''}
+        <p class="muted" style="margin-top:4px;"><strong>Orang Tua/Wali:</strong> ${escapeHtml(p.nama_ortu || '-')}</p>
+
+        <div class="jurnal-footer">
+          <div class="inline-actions">
+            ${p.ttd_ortu ? `<div class="ttd-preview-card"><img src="${p.ttd_ortu}" alt="TTD Ortu" /><span>TTD Ortu</span></div>` : ''}
+            ${p.ttd_santri ? `<div class="ttd-preview-card"><img src="${p.ttd_santri}" alt="TTD Santri" /><span>TTD Santri</span></div>` : ''}
+          </div>
+          <div class="inline-actions">
+            <button class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${p.id}">🖨️ Cetak PDF</button>
+            ${p.status === 'menunggu' ? `
+              <button class="btn btn-success btn-sm btn-approve-daftar" data-id="${p.id}">✓ Setujui & Daftarkan</button>
+              <button class="btn btn-danger btn-sm btn-reject-daftar" data-id="${p.id}">Tolak</button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function updateBadgePending() {
+  const { count } = await supabase
+    .from('pendaftaran_ekskul')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'menunggu');
+  const badge = $('badgePendingDaftar');
+  if (count && count > 0) {
+    badge.textContent = count;
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+async function setujuiPendaftaran(item) {
+  try {
+    let siswaId = null;
+    if (item.nis) {
+      const { data: ex } = await supabase.from('siswa').select('id').eq('nis', item.nis).maybeSingle();
+      if (ex) siswaId = ex.id;
+    }
+    if (!siswaId) {
+      const { data: ex2 } = await supabase
+        .from('siswa')
+        .select('id')
+        .eq('nama_siswa', item.nama_lengkap)
+        .eq('kelas', item.kelas)
+        .maybeSingle();
+      if (ex2) siswaId = ex2.id;
+    }
+    if (!siswaId) {
+      const { data: baru, error: errS } = await supabase
+        .from('siswa')
+        .insert([{ nis: item.nis || null, nama_siswa: item.nama_lengkap, kelas: item.kelas }])
+        .select('id')
+        .single();
+      if (errS) throw errS;
+      siswaId = baru.id;
+    }
+
+    const ekskulIds = [item.ekskul_1_id, item.ekskul_2_id, item.ekskul_3_id].filter(Boolean);
+    for (const eid of ekskulIds) {
+      await supabase
+        .from('anggota_ekskul')
+        .upsert(
+          [{ ekskul_id: eid, siswa_id: siswaId, tahun_ajaran: item.tahun_ajaran || '2026/2027', aktif: true }],
+          { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' }
+        );
+    }
+
+    const { error: errUp } = await supabase
+      .from('pendaftaran_ekskul')
+      .update({ status: 'disetujui' })
+      .eq('id', item.id);
+    if (errUp) throw errUp;
+
+    showToast(`${item.nama_lengkap} disetujui & otomatis masuk daftar peserta ekskul!`);
+    await muatPendaftaran();
+    await muatMasterAdmin();
+    ctx.onMasterChanged();
+  } catch (err) {
+    alert('Gagal memproses persetujuan: ' + err.message);
+  }
+}
+
+export function initJadwalModule(context) {
+  ctx = context;
+
+  $('filterJadwalPesantren').addEventListener('change', muatJadwal);
+  $('btnCetakJadwal0302').addEventListener('click', () => {
+    const first = cachedJadwal[0] || {};
+    cetakForm0302(cachedJadwal, {
+      pesantren: $('filterJadwalPesantren').value || first.pesantren || 'Putra / Putri',
+      semester: first.semester || 'Ganjil',
+      tahun: first.tahun_ajaran || '2026/2027'
+    });
+  });
+
+  $('tabelJadwalBody').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.btn-hapus-ekskul');
+    if (!btn) return;
+    if (!confirm('Nonaktifkan cabang ekskul ini dari jadwal aktif?')) return;
+    const { error } = await supabase.from('ekskul').update({ aktif: false }).eq('id', Number(btn.dataset.id));
+    if (error) return alert(error.message);
+    showToast('Ekskul dihapus dari jadwal aktif.');
+    await muatJadwal();
+    await muatMasterAdmin();
+    ctx.onMasterChanged();
+  });
+
+  $('formTambahEkskul').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('ekskul').insert([{
+      pesantren: $('adminPesantrenEkskul').value,
+      program_eskul: $('adminProgramEkskul').value.trim() || null,
+      nama_ekskul: $('adminNamaEkskul').value.trim(),
+      hari_latihan: $('adminHariEkskul').value.trim() || null,
+      jam_latihan: $('adminJamEkskul').value.trim() || null,
+      target_kelas: $('adminKelasEkskul').value.trim() || null,
+      lokasi: $('adminLokasiEkskul').value.trim() || null,
+      semester: $('adminSemesterEkskul').value,
+      tahun_ajaran: $('adminTahunEkskul').value.trim() || '2026/2027'
+    }]);
+    if (error) return alert(error.message);
+    showToast('Cabang & jadwal ekskul berhasil disimpan!');
+    e.target.reset();
+    await muatJadwal();
+    await muatMasterAdmin();
+    ctx.onMasterChanged();
+  });
+
+  $('formTugaskanPelatih').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('ekskul_pelatih').insert([{
+      pelatih_id: $('adminPilihPelatih').value,
+      ekskul_id: Number($('adminPilihEkskulPelatih').value)
+    }]);
+    if (error) return alert(error.message);
+    showToast('Pelatih berhasil ditugaskan!');
+    await muatJadwal();
+    ctx.onMasterChanged();
+  });
+
+  $('formTambahSiswa').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('siswa').insert([{
+      nis: $('adminNisSiswa').value.trim() || null,
+      nama_siswa: $('adminNamaSiswa').value.trim(),
+      kelas: $('adminKelasSiswa').value.trim()
+    }]);
+    if (error) return alert(error.message);
+    showToast('Data santri berhasil ditambahkan!');
+    e.target.reset();
+    await muatMasterAdmin();
+    ctx.onMasterChanged();
+  });
+
+  $('formTambahAnggota').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('anggota_ekskul').insert([{
+      siswa_id: Number($('adminPilihSiswa').value),
+      ekskul_id: Number($('adminPilihEkskulSiswa').value)
+    }]);
+    if (error) return alert(error.message);
+    showToast('Santri berhasil ditambahkan ke peserta ekskul!');
+  });
+
+  $('btnDownloadTemplateSiswa').addEventListener('click', () => {
+    const contoh = [
+      { NIS: '2026001', Nama: 'Ahmad Fauzan', Kelas: 'X-A', Ekskul: 'Voli' },
+      { NIS: '2026002', Nama: 'Muhammad Rizky', Kelas: 'X-B', Ekskul: 'Futsal' }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(contoh), 'Template_Santri');
+    XLSX.writeFile(wb, 'Template_Import_Santri_Ekskul.xlsx');
+  });
+
+  $('btnProsesImportSiswa').addEventListener('click', async () => {
+    const file = $('inputImportExcel').files[0];
+    if (!file) return showToast('Pilih file Excel (.xlsx/.csv) terlebih dahulu.');
+
+    const statusEl = $('importStatusText');
+    statusEl.textContent = 'Membaca file Excel...';
+
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      if (rows.length === 0) throw new Error('File Excel kosong.');
+
+      const { data: ekskulAll } = await supabase.from('ekskul').select('id, nama_ekskul').eq('aktif', true);
+      const mapEkskul = new Map((ekskulAll || []).map((e) => [e.nama_ekskul.toLowerCase().trim(), e.id]));
+
+      let sukses = 0;
+      for (const r of rows) {
+        const nama = String(r.Nama || r.nama || r.nama_siswa || '').trim();
+        const kelas = String(r.Kelas || r.kelas || '').trim();
+        const nis = String(r.NIS || r.nis || '').trim() || null;
+        const namaEkskul = String(r.Ekskul || r.ekskul || '').trim().toLowerCase();
+        if (!nama || !kelas) continue;
+
+        let siswaId = null;
+        if (nis) {
+          const { data: ex } = await supabase.from('siswa').select('id').eq('nis', nis).maybeSingle();
+          if (ex) siswaId = ex.id;
+        }
+        if (!siswaId) {
+          const { data: baru } = await supabase
+            .from('siswa')
+            .insert([{ nis, nama_siswa: nama, kelas }])
+            .select('id')
+            .maybeSingle();
+          if (baru) siswaId = baru.id;
+        }
+
+        if (siswaId) {
+          sukses++;
+          if (namaEkskul && mapEkskul.has(namaEkskul)) {
+            await supabase
+              .from('anggota_ekskul')
+              .upsert([{ ekskul_id: mapEkskul.get(namaEkskul), siswa_id: siswaId, tahun_ajaran: '2026/2027', aktif: true }],
+                { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' });
+          }
+        }
+      }
+
+      statusEl.textContent = `Selesai! ${sukses} data santri berhasil diproses.`;
+      showToast(`Import selesai: ${sukses} santri masuk.`);
+      $('inputImportExcel').value = '';
+      await muatMasterAdmin();
+      ctx.onMasterChanged();
+    } catch (err) {
+      statusEl.textContent = 'Error: ' + err.message;
+    }
+  });
+
+  $('filterStatusDaftar').addEventListener('change', muatPendaftaran);
+  $('btnMuatPendaftaran').addEventListener('click', muatPendaftaran);
+
+  $('daftarPendaftaranList').addEventListener('click', async (e) => {
+    const btnCetak = e.target.closest('.btn-cetak-daftar');
+    if (btnCetak) {
+      const item = cachedPendaftaran.find((p) => p.id === Number(btnCetak.dataset.id));
+      if (!item) return;
+      if (item.jenis_form === 'angket_minat') cetakForm0301(item);
+      else cetakForm0303(item);
+      return;
+    }
+
+    const btnApprove = e.target.closest('.btn-approve-daftar');
+    if (btnApprove) {
+      const item = cachedPendaftaran.find((p) => p.id === Number(btnApprove.dataset.id));
+      if (item) await setujuiPendaftaran(item);
+      return;
+    }
+
+    const btnReject = e.target.closest('.btn-reject-daftar');
+    if (btnReject) {
+      const { error } = await supabase
+        .from('pendaftaran_ekskul')
+        .update({ status: 'ditolak' })
+        .eq('id', Number(btnReject.dataset.id));
+      if (error) return alert(error.message);
+      showToast('Pendaftaran ditolak.');
+      await muatPendaftaran();
+    }
+  });
+}
