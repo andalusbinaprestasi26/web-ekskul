@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Portal Ekstrakurikuler & Bina Prestasi — Al-Andalus</title>
+  <title>Portal Ekstrakurikuler &amp; Bina Prestasi — Al-Andalus</title>
   <link rel="icon" type="image/png" href="logo.png?v=1" />
   <link rel="apple-touch-icon" href="logo.png?v=1" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -15,13 +15,12 @@
 <body>
 
   <!-- ==================== HALAMAN LOGIN ==================== -->
-  <!-- ==================== HALAMAN LOGIN ==================== -->
   <section id="loginSection" class="auth-wrapper">
     <div class="auth-card">
       <div class="brand-logo" style="width:64px; height:64px; background:transparent; box-shadow:none; padding:0;">
         <img src="logo.png" alt="Logo Al-Andalus" style="width:100%; height:100%; object-fit:contain;" />
       </div>
-      <h1>Bina Prestasi & Ekskul</h1>
+      <h1>Bina Prestasi &amp; Ekskul</h1>
       <p class="muted">Pesantren Islam Internasional Al-Andalus</p>
 
       <div class="form-switch" style="margin-bottom:18px;">
@@ -37,7 +36,9 @@
 
       <form id="loginForm">
         <div id="wrapLoginPelatih" class="form-group">
-          <label for="loginPilihPelatih">Pilih Nama Pelatih</label>
+          <label for="cariLoginPelatih">Cari &amp; Pilih Nama Pelatih</label>
+          <input type="search" id="cariLoginPelatih" placeholder="Ketik minimal 3 huruf depan nama Anda..." autocomplete="off" style="margin-bottom:8px;" />
+          <div id="hintLoginPelatih" class="muted hidden" style="font-size:0.8rem; margin:-4px 0 8px;"></div>
           <select id="loginPilihPelatih" required>
             <option value="">Memuat daftar nama pelatih...</option>
           </select>
@@ -69,7 +70,7 @@
     </div>
   </section>
 
- <!-- ==================== APLIKASI UTAMA ==================== -->
+  <!-- ==================== APLIKASI UTAMA ==================== -->
   <div id="appSection" class="app-shell hidden">
 
     <!-- Backdrop Mobile Sidebar -->
@@ -89,28 +90,29 @@
         </div>
         <button id="btnCloseSidebar" class="icon-btn mobile-only" aria-label="Tutup menu">✕</button>
       </div>
+
       <nav class="sidebar-nav">
         <div class="nav-label">Menu Utama</div>
         <button class="nav-item active" data-view="viewDashboard">
           <span class="nav-ico">📊</span><span>Dashboard</span>
         </button>
         <button class="nav-item" data-view="viewInputJurnal">
-          <span class="nav-ico">✍️</span><span>Input Presensi & Jurnal</span>
+          <span class="nav-ico">✍️</span><span>Input Presensi &amp; Jurnal</span>
         </button>
         <button class="nav-item" data-view="viewRiwayat">
-          <span class="nav-ico">🗂️</span><span>Riwayat & Rekap</span>
+          <span class="nav-ico">🗂️</span><span>Riwayat &amp; Rekap</span>
         </button>
 
-        <div class="nav-label">Administrasi & Lomba</div>
+        <div class="nav-label">Administrasi &amp; Lomba</div>
         <button class="nav-item admin-only hidden" data-view="viewJadwal">
-          <span class="nav-ico">📅</span><span>Jadwal & Master Data</span>
+          <span class="nav-ico">📅</span><span>Jadwal &amp; Master Data</span>
         </button>
         <button class="nav-item admin-only hidden" data-view="viewPendaftaran">
           <span class="nav-ico">📝</span><span>Pendaftaran Santri</span>
           <span id="badgePendingDaftar" class="nav-badge hidden">0</span>
         </button>
         <button class="nav-item" data-view="viewBinaPrestasi">
-          <span class="nav-ico">🏆</span><span>Lomba & Prestasi</span>
+          <span class="nav-ico">🏆</span><span>Lomba &amp; Prestasi</span>
         </button>
       </nav>
 
@@ -145,7 +147,7 @@
           <button id="btnOpenSidebar" class="icon-btn mobile-only" aria-label="Buka menu">☰</button>
           <div>
             <h1 id="pageTitle" class="page-title">Dashboard</h1>
-            <p id="pageSubtitle" class="muted">Ringkasan operasional ekstrakurikuler & bina prestasi</p>
+            <p id="pageSubtitle" class="muted">Ringkasan operasional ekstrakurikuler &amp; bina prestasi</p>
           </div>
         </div>
         <div class="topbar-right inline-actions">
@@ -210,11 +212,11 @@
               <div class="quick-actions">
                 <button class="quick-btn" data-goto="viewInputJurnal">
                   <span>✍️</span>
-                  <div><strong>Input Jurnal & Presensi</strong><small>Catat sesi, foto GPS & TTD</small></div>
+                  <div><strong>Input Jurnal &amp; Presensi</strong><small>Catat sesi, foto GPS &amp; TTD</small></div>
                 </button>
                 <button class="quick-btn" data-goto="viewRiwayat">
                   <span>🗂️</span>
-                  <div><strong>Riwayat Jurnal & Absensi</strong><small>Lihat rekap sesi & kehadiran santri</small></div>
+                  <div><strong>Riwayat Jurnal &amp; Absensi</strong><small>Lihat rekap sesi &amp; kehadiran santri</small></div>
                 </button>
                 <button class="quick-btn admin-only hidden" data-goto="viewJadwal">
                   <span>📅</span>
@@ -222,7 +224,7 @@
                 </button>
                 <button class="quick-btn" data-goto="viewBinaPrestasi">
                   <span>🏆</span>
-                  <div><strong>Program Lomba & Prestasi</strong><small>Agenda perlombaan & catatan prestasi santri</small></div>
+                  <div><strong>Program Lomba &amp; Prestasi</strong><small>Agenda perlombaan &amp; catatan prestasi santri</small></div>
                 </button>
               </div>
             </div>
@@ -287,7 +289,7 @@
                   <select id="inputJenjang">
                     <option value="SMA">SMA</option>
                     <option value="SMP">SMP</option>
-                    <option value="SMP & SMA">SMP & SMA</option>
+                    <option value="SMP &amp; SMA">SMP &amp; SMA</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -306,14 +308,14 @@
                 </div>
                 <div class="form-group">
                   <label for="inputKD">Kompetensi Dasar</label>
-                  <input type="text" id="inputKD" placeholder="Contoh: Memahami teknik dasar & kerja sama tim" />
+                  <input type="text" id="inputKD" placeholder="Contoh: Memahami teknik dasar &amp; kerja sama tim" />
                 </div>
               </div>
 
               <div class="grid-2">
                 <div class="form-group">
                   <label for="inputMateri">Materi Latihan *</label>
-                  <input type="text" id="inputMateri" placeholder="Contoh: Passing bawah, servis atas, & simulasi game" required />
+                  <input type="text" id="inputMateri" placeholder="Contoh: Passing bawah, servis atas, &amp; simulasi game" required />
                 </div>
                 <div class="form-group">
                   <label for="inputKegiatan">Uraian Kegiatan *</label>
@@ -331,7 +333,7 @@
             <div class="card">
               <div class="card-head">
                 <div>
-                  <h2>Dokumentasi Foto Berstempel GPS & Waktu</h2>
+                  <h2>Dokumentasi Foto Berstempel GPS &amp; Waktu</h2>
                   <p class="muted">Lokasi, koordinat, dan jam WIB ditempel otomatis ke foto sebelum diunggah ke Drive.</p>
                 </div>
                 <button type="button" id="btnRefreshGps" class="btn btn-soft btn-sm">📍 Perbarui GPS</button>
@@ -348,7 +350,7 @@
                   <circle cx="12" cy="13" r="4"/>
                 </svg>
                 <strong>Pilih Sumber Foto Dokumentasi</strong>
-                <span id="fotoStatusText" class="muted">Otomatis dikompres & diberi stempel lokasi + waktu WIB</span>
+                <span id="fotoStatusText" class="muted">Otomatis dikompres &amp; diberi stempel lokasi + waktu WIB</span>
 
                 <div class="inline-actions" style="justify-content:center; margin-top:12px; flex-wrap:wrap;">
                   <label class="btn btn-primary" style="cursor:pointer;">
@@ -402,7 +404,7 @@
             </div>
 
             <button type="submit" id="btnSimpanJurnal" class="btn btn-primary btn-lg btn-block shadow-btn">
-              Simpan Jurnal, Presensi & Tanda Tangan
+              Simpan Jurnal, Presensi &amp; Tanda Tangan
             </button>
           </form>
         </section>
@@ -442,7 +444,7 @@
             <div class="card-head">
               <div>
                 <h2>Rekap Kehadiran Pelatih (Dasar Pengajuan Honor)</h2>
-                <p class="muted">Rekap otomatis berdasarkan periode & filter yang dipilih.</p>
+                <p class="muted">Rekap otomatis berdasarkan periode &amp; filter yang dipilih.</p>
               </div>
             </div>
             <div class="table-wrap">
@@ -545,7 +547,7 @@
 
             <div class="grid-2">
               <div class="card">
-                <h3>Tambah Cabang & Jadwal Ekskul</h3>
+                <h3>Tambah Cabang &amp; Jadwal Ekskul</h3>
                 <form id="formTambahEkskul">
                   <div class="grid-2">
                     <div class="form-group">
@@ -605,7 +607,9 @@
                 <h3>Tugaskan Pelatih ke Ekskul</h3>
                 <form id="formTugaskanPelatih">
                   <div class="form-group">
-                    <label>Pilih Akun Pelatih</label>
+                    <label for="cariAdminPelatih">Pilih Akun Pelatih</label>
+                    <input type="search" id="cariAdminPelatih" placeholder="Ketik minimal 3 huruf depan nama pelatih..." autocomplete="off" style="margin-bottom:8px;" />
+                    <div id="hintAdminPelatih" class="muted hidden" style="font-size:0.8rem; margin:-4px 0 8px;"></div>
                     <select id="adminPilihPelatih" required></select>
                   </div>
                   <div class="form-group">
@@ -676,8 +680,8 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h2>Pendaftaran & Angket Minat Santri</h2>
-                <p class="muted">Menyetujui pendaftar otomatis memasukkan santri ke master data & daftar presensi ekskul pilihannya.</p>
+                <h2>Pendaftaran &amp; Angket Minat Santri</h2>
+                <p class="muted">Menyetujui pendaftar otomatis memasukkan santri ke master data &amp; daftar presensi ekskul pilihannya.</p>
               </div>
               <div class="inline-actions">
                 <select id="filterStatusDaftar" style="width:auto;">
@@ -894,7 +898,8 @@
       </div>
     </div>
   </div>
-<!-- ==================== MODAL LUPA KATA SANDI (HALAMAN DEPAN) ==================== -->
+
+  <!-- ==================== MODAL LUPA KATA SANDI (HALAMAN DEPAN) ==================== -->
   <div id="modalLupaSandi" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
     <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
       <div class="card" style="width:100%; max-width:430px; margin:0; padding:24px;">
@@ -908,7 +913,9 @@
 
         <form id="formLupaSandi">
           <div class="form-group">
-            <label for="lupaPilihPelatih">Pilih Nama Pelatih *</label>
+            <label for="cariLupaPelatih">Cari &amp; Pilih Nama Pelatih *</label>
+            <input type="search" id="cariLupaPelatih" placeholder="Ketik minimal 3 huruf depan nama Anda..." autocomplete="off" style="margin-bottom:8px;" />
+            <div id="hintLupaPelatih" class="muted hidden" style="font-size:0.8rem; margin:-4px 0 8px;"></div>
             <select id="lupaPilihPelatih" required>
               <option value="">-- Pilih Nama Anda --</option>
             </select>
@@ -926,6 +933,7 @@
       </div>
     </div>
   </div>
+
   <!-- ==================== MODAL EDIT JADWAL EKSKUL (ADMIN) ==================== -->
   <div id="modalEditJadwal" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
     <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
@@ -1003,6 +1011,7 @@
       </div>
     </div>
   </div>
+
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="js/main.js"></script>
