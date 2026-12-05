@@ -927,6 +927,83 @@
       </div>
     </div>
   </div>
+  <!-- ==================== MODAL EDIT JADWAL EKSKUL (ADMIN) ==================== -->
+  <div id="modalEditJadwal" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+    <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:540px; margin:0; padding:24px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">✏️ Edit Jadwal Ekstrakurikuler</h3>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Atur hari, waktu, tempat/lapangan, kelas, dan detail ekskul.</p>
+          </div>
+          <button type="button" id="btnTutupModalEditJadwal" class="icon-btn" aria-label="Tutup">✕</button>
+        </div>
+
+        <form id="formEditJadwal">
+          <input type="hidden" id="editEkskulId" />
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="editNamaEkskul">Nama Ekstrakurikuler *</label>
+              <input type="text" id="editNamaEkskul" required />
+            </div>
+            <div class="form-group">
+              <label for="editProgramEkskul">Program</label>
+              <input type="text" id="editProgramEkskul" placeholder="Olahraga / Sains / Bahasa" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="editHariEkskul">Hari Latihan</label>
+              <input type="text" id="editHariEkskul" placeholder="Contoh: Rabu / Selasa &amp; Kamis" />
+            </div>
+            <div class="form-group">
+              <label for="editJamEkskul">Waktu</label>
+              <input type="text" id="editJamEkskul" placeholder="Contoh: 15.30 - 17.00 WIB" />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="editLokasiEkskul">Tempat / Lapangan</label>
+              <input type="text" id="editLokasiEkskul" placeholder="Contoh: Lapangan Futsal / Lab Komputer" />
+            </div>
+            <div class="form-group">
+              <label for="editKelasEkskul">Target Kelas</label>
+              <input type="text" id="editKelasEkskul" placeholder="Contoh: VII - XII / X - XII" />
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="form-group">
+              <label for="editPesantrenEkskul">Unit</label>
+              <select id="editPesantrenEkskul">
+                <option value="Putra">Putra</option>
+                <option value="Putri">Putri</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="editSemesterEkskul">Semester</label>
+              <select id="editSemesterEkskul">
+                <option value="Ganjil">Ganjil</option>
+                <option value="Genap">Genap</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="editTahunEkskul">Tahun Pelajaran</label>
+              <input type="text" id="editTahunEkskul" placeholder="2026/2027" />
+            </div>
+          </div>
+
+          <div class="inline-actions" style="justify-content:flex-end; margin-top:6px;">
+            <button type="button" id="btnBatalEditJadwal" class="btn btn-ghost">Batal</button>
+            <button type="submit" id="btnSimpanEditJadwal" class="btn btn-primary">Simpan Perubahan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="js/main.js"></script>
