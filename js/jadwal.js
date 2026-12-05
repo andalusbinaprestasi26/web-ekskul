@@ -113,7 +113,7 @@ export async function muatJadwal() {
     .select(`
       id, nama_ekskul, hari_latihan, jam_latihan, lokasi, pesantren, jenjang,
       program_eskul, target_kelas, semester, tahun_ajaran,
-      ekskul_pelatih (pelatih:pelatih_id (nama_lengkap))
+      ekskul_pelatih (pelatih_id, pelatih:pelatih_id (id, nama_lengkap))
     `)
     .eq('aktif', true)
     .order('nama_ekskul');
@@ -127,36 +127,77 @@ export async function muatJadwal() {
   }
 
   const isAdmin = ctx.profile.role === 'admin';
-  cachedJadwal = (data || []).map((e) => ({
-    ...e,
-    nama_pelatih_gabung: (e.ekskul_pelatih || []).map((x) => x.pelatih?.nama_lengkap).filter(Boolean).join(', ') || '-'
-  }));
+  cachedJadwal = (data || []).map((e) => {
+    const daftarPelatih = (e.ekskul_pelatih || [])
+      .map((x) => ({
+        id: x.pelatih?.id || x.pelatih_id,
+        nama: x.pelatih?.nama_lengkap
+      }))
+      .filter((x) => x.id && x.nama);
+
+    return {
+      ...e,
+      daftar_pelatih: daftarPelatih,
+      nama_pelatih_gabung: daftarPelatih.map((x) => x.nama).join(', ') || '-'
+    };
+  });
 
   if (cachedJadwal.length === 0) {
     tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Belum ada jadwal ekstrakurikuler.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = cachedJadwal.map((e, i) => `
-    <tr>
-      <td>${i + 1}</td>
-      <td>${escapeHtml(e.hari_latihan || '-')}</td>
-      <td>${escapeHtml(e.program_eskul || '-')}</td>
-      <td><strong>${escapeHtml(e.nama_ekskul)}</strong><div class="muted">${escapeHtml(e.pesantren || 'Putra')}</div></td>
-      <td>${escapeHtml(e.target_kelas || '-')}</td>
-      <td>${escapeHtml(e.nama_pelatih_gabung)}</td>
-      <td>${escapeHtml(e.lokasi || '-')}</td>
-      <td>${escapeHtml(e.jam_latihan || '-')}</td>
-      ${isAdmin ? `
-        <td>
-          <div class="inline-actions" style="flex-wrap:nowrap;">
-            <button type="button" class="btn btn-soft btn-sm btn-edit-ekskul" data-id="${e.id}">✏️ Edit</button>
-            <button type="button" class="btn btn-danger btn-sm btn-hapus-ekskul" data-id="${e.id}">Hapus</button>
-          </div>
-        </td>
-      ` : ''}
-    </tr>
-  `).join('');
+  tbody.innerHTML = cachedJadwal.map((e, i) => {
+    let kolomPelatihHtml = escapeHtml(e.nama_pelatih_gabung);
+
+    if (isAdmin) {
+      const chips = e.daftar_pelatih.map((p) => `
+        <span style="display:inline-flex; align-items:center; gap:6px; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px; padding:3px 8px 3px 10px; font-size:0.84rem; margin:2px 4px 2px 0;">
+          <span>${escapeHtml(p.nama)}</span>
+          <button type="button"
+            class="btn-lepas-pelatih"
+            data-ekskul-id="${e.id}"
+            data-pelatih-id="${escapeHtml(p.id)}"
+            data-ekskul-nama="${escapeHtml(e.nama_ekskul)}"
+            data-pelatih-nama="${escapeHtml(p.nama)}"
+            title="Lepas ${escapeHtml(p.nama)} dari ${escapeHtml(e.nama_ekskul)}"
+            style="border:none; background:#fee2e2; color:#dc2626; width:18px; height:18px; border-radius:50%; cursor:pointer; font-size:0.72rem; font-weight:700; line-height:1; display:inline-flex; align-items:center; justify-content:center; padding:0;">✕</button>
+        </span>
+      `).join('');
+
+      kolomPelatihHtml = `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
+          ${chips || '<span class="muted" style="font-size:0.84rem;">Belum ada pelatih</span>'}
+          <button type="button"
+            class="btn-pilih-tugaskan"
+            data-ekskul-id="${e.id}"
+            data-ekskul-nama="${escapeHtml(e.nama_ekskul)}"
+            style="border:1px dashed #0f766e; background:#f0fdfa; color:#0f766e; border-radius:999px; padding:2px 9px; font-size:0.78rem; font-weight:600; cursor:pointer;">+ Tugaskan</button>
+        </div>
+      `;
+    }
+
+    return `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${escapeHtml(e.hari_latihan || '-')}</td>
+        <td>${escapeHtml(e.program_eskul || '-')}</td>
+        <td><strong>${escapeHtml(e.nama_ekskul)}</strong><div class="muted">${escapeHtml(e.pesantren || 'Putra')}</div></td>
+        <td>${escapeHtml(e.target_kelas || '-')}</td>
+        <td>${kolomPelatihHtml}</td>
+        <td>${escapeHtml(e.lokasi || '-')}</td>
+        <td>${escapeHtml(e.jam_latihan || '-')}</td>
+        ${isAdmin ? `
+          <td>
+            <div class="inline-actions" style="flex-wrap:nowrap;">
+              <button type="button" class="btn btn-soft btn-sm btn-edit-ekskul" data-id="${e.id}">✏️ Edit</button>
+              <button type="button" class="btn btn-danger btn-sm btn-hapus-ekskul" data-id="${e.id}">Hapus</button>
+            </div>
+          </td>
+        ` : ''}
+      </tr>
+    `;
+  }).join('');
 }
 
 export async function muatMasterAdmin() {
@@ -567,6 +608,61 @@ export function initJadwalModule(context) {
   });
 
   $('tabelJadwalBody').addEventListener('click', async (e) => {
+    // 1. Lepas pelatih langsung dari cabang ekskul
+    const btnLepas = e.target.closest('.btn-lepas-pelatih');
+    if (btnLepas) {
+      const ekskulId = Number(btnLepas.dataset.ekskulId);
+      const pelatihId = btnLepas.dataset.pelatihId;
+      const namaEkskul = btnLepas.dataset.ekskulNama;
+      const namaPelatih = btnLepas.dataset.pelatihNama;
+
+      if (!confirm(`Lepas ${namaPelatih} dari cabang ${namaEkskul}?`)) return;
+
+      btnLepas.disabled = true;
+      const { data: deleted, error } = await supabase
+        .from('ekskul_pelatih')
+        .delete()
+        .eq('ekskul_id', ekskulId)
+        .eq('pelatih_id', pelatihId)
+        .select('ekskul_id');
+
+      if (error) {
+        btnLepas.disabled = false;
+        return alert('Gagal melepas pelatih: ' + error.message);
+      }
+      if (!deleted || deleted.length === 0) {
+        btnLepas.disabled = false;
+        return alert('Izin hapus pada tabel ekskul_pelatih belum aktif di Supabase. Jalankan izin DELETE admin terlebih dahulu.');
+      }
+
+      showToast(`${namaPelatih} dilepas dari ${namaEkskul}.`);
+      await muatJadwal();
+      await muatAkunPelatihAdmin();
+      ctx.onMasterChanged();
+      return;
+    }
+
+    // 2. Pintasan "+ Tugaskan" -> langsung arahkan ke form penugasan dengan ekskul terpilih
+    const btnTugaskan = e.target.closest('.btn-pilih-tugaskan');
+    if (btnTugaskan) {
+      const ekskulId = btnTugaskan.dataset.ekskulId;
+      const namaEkskul = btnTugaskan.dataset.ekskulNama;
+      const selectEkskul = $('adminPilihEkskulPelatih');
+      const formTugaskan = $('formTugaskanPelatih');
+      const inputCari = $('cariAdminPelatih');
+
+      if (selectEkskul) selectEkskul.value = ekskulId;
+      if (inputCari) {
+        inputCari.value = '';
+        renderAdminPilihPelatih('');
+      }
+      formTugaskan?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => inputCari?.focus(), 350);
+      showToast(`Pilih pelatih untuk cabang ${namaEkskul}.`);
+      return;
+    }
+
+    // 3. Edit jadwal ekskul
     const btnEdit = e.target.closest('.btn-edit-ekskul');
     if (btnEdit) {
       const item = cachedJadwal.find((x) => x.id === Number(btnEdit.dataset.id));
@@ -574,6 +670,7 @@ export function initJadwalModule(context) {
       return;
     }
 
+    // 4. Nonaktifkan ekskul
     const btn = e.target.closest('.btn-hapus-ekskul');
     if (!btn) return;
     if (!confirm('Nonaktifkan cabang ekskul ini dari jadwal aktif?')) return;
@@ -609,14 +706,26 @@ export function initJadwalModule(context) {
   $('formTugaskanPelatih').addEventListener('submit', async (e) => {
     e.preventDefault();
     const pelatihId = $('adminPilihPelatih').value;
+    const ekskulId = Number($('adminPilihEkskulPelatih').value);
     if (!pelatihId) return showToast('Silakan pilih akun pelatih terlebih dahulu.');
+    if (!ekskulId) return showToast('Silakan pilih cabang ekskul terlebih dahulu.');
 
     const { error } = await supabase.from('ekskul_pelatih').insert([{
       pelatih_id: pelatihId,
-      ekskul_id: Number($('adminPilihEkskulPelatih').value)
+      ekskul_id: ekskulId
     }]);
-    if (error) return alert(error.message);
+    if (error) {
+      if (error.code === '23505') {
+        return showToast('Pelatih tersebut sudah ditugaskan pada cabang ekskul ini.');
+      }
+      return alert(error.message);
+    }
+
     showToast('Pelatih berhasil ditugaskan!');
+    if ($('cariAdminPelatih')) {
+      $('cariAdminPelatih').value = '';
+      renderAdminPilihPelatih('');
+    }
     await muatJadwal();
     await muatAkunPelatihAdmin();
     ctx.onMasterChanged();
