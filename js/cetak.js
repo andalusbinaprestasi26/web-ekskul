@@ -216,24 +216,43 @@ export async function cetakForm0303(row) {
 // ============================================================
 // 4. AIS-FRM-DPA.03.04 — ABSENSI EKSTRAKURIKULER
 // ============================================================
+function buatKodeParafPeserta(jurnal, peserta, no) {
+  const status = peserta?.status || '';
+  if (status !== 'Hadir') {
+    const labelMap = { Sakit: '[S] Sakit', Izin: '[I] Izin', Alpa: '[A] Alpa' };
+    return `${no}. ${labelMap[status] || status || '-'}`;
+  }
+
+  // Kode generik deterministik (konsisten saat dicetak ulang)
+  const seed = `${jurnal?.id || ''}|${jurnal?.tanggal || ''}|${peserta?.siswa?.nama_siswa || no}|H`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const kode = (hash >>> 0).toString(36).toUpperCase().slice(-4).padStart(4, '0');
+  return `${no}. ✓ H-${kode}`;
+}
+
 export async function cetakForm0304(jurnal, presensiList = []) {
   const tglJam = `${formatTanggalSingkatID(jurnal.tanggal)}${jurnal.jam_pelaksanaan ? ' / ' + jurnal.jam_pelaksanaan : ''}`;
   const tableRows = presensiList.map((p, idx) => {
     const no = idx + 1;
     const isOdd = no % 2 === 1;
+    const isiTtd = buatKodeParafPeserta(jurnal, p, no);
     return [
       String(no),
       tglJam,
       p.siswa?.nama_siswa || '-',
       p.siswa?.kelas || '-',
-      isOdd ? `${no}. ${p.status}` : '',
-      !isOdd ? `${no}. ${p.status}` : ''
+      isOdd ? isiTtd : '',
+      !isOdd ? isiTtd : ''
     ];
   });
 
   await kirimFormKeDrive({
     kodeForm: '03.04',
-    namaFile: `03.04_Absensi_${bersihkanNamaFile(jurnal.ekskul?.nama_ekskul || 'Ekskul')}_${jurnal.tanggal || getTodayISO()}`,
+    namaFile: `Absensi_${bersihkanNamaFile(jurnal.ekskul?.nama_ekskul || 'Ekskul')}_${jurnal.tanggal || getTodayISO()}`,
     tableHint: 'Nama Peserta',
     startRowIndex: 1,
     fields: {
@@ -244,7 +263,6 @@ export async function cetakForm0304(jurnal, presensiList = []) {
     tableRows
   });
 }
-
 // ============================================================
 // 5. AIS-FRM-DPA.03.06 — JURNAL KEGIATAN EKSTRAKURIKULER
 // ============================================================
