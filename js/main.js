@@ -1,19 +1,21 @@
 import { supabase, $, showToast, escapeHtml, getTodayISO, getMonthRange } from './config.js';
 import { initJurnalModule, deteksiLokasiGPS, muatDropdownEkskul, muatRiwayat } from './jurnal.js';
-import { initJadwalModule, muatJadwal, muatMasterAdmin, muatPendaftaran } from './jadwal.js';
+import * as jadwalMod from './jadwal.js';
 import { initBinaPrestasiModule, muatProgramLomba, muatDaftarPrestasi } from './bina-prestasi.js';
 
 const VIEW_META = {
   viewDashboard: ['Dashboard', 'Ringkasan operasional ekstrakurikuler & bina prestasi'],
   viewInputJurnal: ['Input Presensi & Jurnal', 'Catat pertemuan, foto GPS, presensi santri & tanda tangan'],
-  viewRiwayat: ['Riwayat & Rekap', 'Validasi sesi, rekap honor pelatih & cetak Form 03.04 / 03.06'],
-  viewJadwal: ['Jadwal & Master Data', 'Kelola jadwal resmi (03.02), akun pembina & daftar peserta'],
-  viewPendaftaran: ['Pendaftaran Santri', 'Persetujuan Form Angket Minat (03.01) & Pendaftaran (03.03)'],
-  viewBinaPrestasi: ['Lomba & Prestasi', 'Program Perlombaan 12 bulan (03.07) & Daftar Prestasi (03.08)']
+  viewRiwayat: ['Riwayat & Rekap', 'Validasi sesi, rekap kehadiran pelatih & laporan kegiatan'],
+  viewJadwal: ['Jadwal & Master Data', 'Kelola jadwal kegiatan, akun pembina & daftar peserta'],
+  viewPendaftaran: ['Pendaftaran Santri', 'Persetujuan formulir angket minat & pendaftaran santri'],
+  viewBinaPrestasi: ['Lomba & Prestasi', 'Program perlombaan tahunan & arsip prestasi santri']
 };
 
 let modulesInitialized = false;
 let loginMode = 'pelatih';
+let activeUser = null;
+let activeProfile = null;
 
 function switchView(viewId) {
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewId));
@@ -29,6 +31,20 @@ function switchView(viewId) {
 
   $('sidebar').classList.remove('open');
   $('sidebarBackdrop').classList.add('hidden');
+}
+
+function bukaModalGantiSandi() {
+  if (!$('modalGantiSandi')) return;
+  $('formGantiSandi').reset();
+  $('errorGantiSandi').classList.add('hidden');
+  $('modalGantiSandi').classList.remove('hidden');
+  $('sidebar').classList.remove('open');
+  $('sidebarBackdrop').classList.add('hidden');
+  setTimeout(() => $('inputSandiLama')?.focus(), 50);
+}
+
+function tutupModalGantiSandi() {
+  $('modalGantiSandi')?.classList.add('hidden');
 }
 
 async function muatDaftarPelatihLogin() {
@@ -122,6 +138,9 @@ async function masukKeAplikasi(user) {
     return tampilkanLogin();
   }
 
+  activeUser = user;
+  activeProfile = profile;
+
   $('loginSection').classList.add('hidden');
   $('appSection').classList.remove('hidden');
 
@@ -134,9 +153,16 @@ async function masukKeAplikasi(user) {
     el.classList.toggle('hidden', !isAdmin);
   });
 
+  // Tampilkan banner pengingat ganti sandi khusus Pelatih yang masih memakai sandi awal
+  const banner = $('bannerGantiSandi');
+  if (banner) {
+    const perluGanti = !isAdmin && !profile.sudah_ganti_sandi;
+    banner.classList.toggle('hidden', !perluGanti);
+  }
+
   if (!modulesInitialized) {
     initJurnalModule({ user, profile, onDataChanged: muatDashboardKPI });
-    initJadwalModule({
+    jadwalMod.initJadwalModule({
       profile,
       onMasterChanged: async () => {
         await muatDropdownEkskul();
@@ -152,9 +178,10 @@ async function masukKeAplikasi(user) {
     muatDashboardKPI(),
     muatDropdownEkskul(),
     muatRiwayat(),
-    muatJadwal(),
-    muatMasterAdmin(),
-    muatPendaftaran(),
+    jadwalMod.muatJadwal(),
+    jadwalMod.muatMasterAdmin(),
+    jadwalMod.muatAkunPelatihAdmin?.(),
+    jadwalMod.muatPendaftaran(),
     muatProgramLomba(),
     muatDaftarPrestasi()
   ]);
@@ -198,6 +225,84 @@ $('btnCopyDaftarLink').addEventListener('click', async () => {
     showToast(`Link disalin: ${url}`);
   } catch {
     prompt('Salin link formulir pendaftaran santri berikut:', url);
+  }
+});
+
+// Event Listener Modal Ganti Kata Sandi (Sidebar, Topbar, dan Banner Dashboard)
+$('btnBukaGantiSandi')?.addEventListener('click', bukaModalGantiSandi);
+$('btnTopbarGantiSandi')?.addEventListener('click', bukaModalGantiSandi);
+$('btnBannerGantiSandi')?.addEventListener('click', bukaModalGantiSandi);
+$('btnTutupModalSandi')?.addEventListener('click', tutupModalGantiSandi);
+$('btnBatalGantiSandi')?.addEventListener('click', tutupModalGantiSandi);
+$('modalGantiSandi')?.addEventListener('click', (e) => {
+  if (e.target === $('modalGantiSandi')) tutupModalGantiSandi();
+});
+
+$('formGantiSandi')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('errorGantiSandi');
+  const btn = $('btnSimpanGantiSandi');
+  errEl.classList.add('hidden');
+
+  const sandiLama = $('inputSandiLama').value;
+  const sandiBaru = $('inputSandiBaru').value;
+  const konfirmasi = $('inputSandiKonfirmasi').value;
+
+  if (sandiBaru.length < 6) {
+    errEl.textContent = 'Kata sandi baru minimal 6 karakter.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (sandiBaru !== konfirmasi) {
+    errEl.textContent = 'Konfirmasi kata sandi baru tidak cocok.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (sandiBaru === sandiLama) {
+    errEl.textContent = 'Kata sandi baru harus berbeda dari kata sandi lama.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (activeProfile?.role !== 'admin' && sandiBaru === '12345678') {
+    errEl.textContent = 'Gunakan kata sandi pribadi selain 12345678.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
+
+  try {
+    const emailAktif = activeUser?.email || activeProfile?.email;
+    const { error: errVerif } = await supabase.auth.signInWithPassword({
+      email: emailAktif,
+      password: sandiLama
+    });
+    if (errVerif) throw new Error('Kata sandi lama tidak sesuai.');
+
+    const { error: errUpdate } = await supabase.auth.updateUser({
+      password: sandiBaru
+    });
+    if (errUpdate) throw errUpdate;
+
+    // Kirim catatan perubahan sandi agar otomatis masuk ke panel Admin
+    const { error: errLog } = await supabase.rpc('catat_ganti_sandi');
+    if (errLog) console.warn('Catatan log sandi:', errLog.message);
+
+    if (activeProfile) activeProfile.sudah_ganti_sandi = true;
+    $('bannerGantiSandi')?.classList.add('hidden');
+    tutupModalGantiSandi();
+    showToast('Kata sandi berhasil diperbarui & tercatat di Admin!');
+
+    if (activeProfile?.role === 'admin') {
+      await jadwalMod.muatAkunPelatihAdmin?.();
+    }
+  } catch (err) {
+    errEl.textContent = err.message || 'Gagal mengganti kata sandi.';
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Simpan Sandi Baru';
   }
 });
 
