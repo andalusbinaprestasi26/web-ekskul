@@ -193,6 +193,7 @@ export async function muatPendaftaran() {
   if (ctx.profile.role !== 'admin') return;
   const status = $('filterStatusDaftar').value;
   const container = $('daftarPendaftaranList');
+  const btnApproveAll = $('btnSetujuiSemuaDaftar');
   container.innerHTML = '<p class="empty-state">Memuat data pendaftaran...</p>';
 
   let query = supabase
@@ -210,11 +211,22 @@ export async function muatPendaftaran() {
   const { data, error } = await query;
   if (error) {
     container.innerHTML = `<p class="empty-state">${escapeHtml(error.message)}</p>`;
+    btnApproveAll?.classList.add('hidden');
     return;
   }
 
   cachedPendaftaran = data || [];
   updateBadgePending();
+
+  const jumlahMenunggu = cachedPendaftaran.filter((p) => p.status === 'menunggu').length;
+  if (btnApproveAll) {
+    if (jumlahMenunggu > 0) {
+      btnApproveAll.textContent = `✓ Setujui Semua (${jumlahMenunggu})`;
+      btnApproveAll.classList.remove('hidden');
+    } else {
+      btnApproveAll.classList.add('hidden');
+    }
+  }
 
   if (cachedPendaftaran.length === 0) {
     container.innerHTML = '<p class="empty-state">Belum ada formulir masuk pada filter ini.</p>';
@@ -270,54 +282,116 @@ async function updateBadgePending() {
   }
 }
 
+async function prosesSetujuiSatuPendaftaran(item) {
+  let siswaId = null;
+  const nisBersih = (item.nis || '').trim();
+  const namaBersih = (item.nama_lengkap || '').trim();
+  const kelasBersih = (item.kelas || '').trim();
+
+  if (nisBersih) {
+    const { data: exList } = await supabase
+      .from('siswa')
+      .select('id')
+      .eq('nis', nisBersih)
+      .order('aktif', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(1);
+    if (exList && exList.length > 0) siswaId = exList[0].id;
+  }
+
+  if (!siswaId) {
+    const { data: ex2List } = await supabase
+      .from('siswa')
+      .select('id')
+      .ilike('nama_siswa', namaBersih)
+      .ilike('kelas', kelasBersih)
+      .order('aktif', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(1);
+    if (ex2List && ex2List.length > 0) siswaId = ex2List[0].id;
+  }
+
+  if (!siswaId) {
+    const { data: baru, error: errS } = await supabase
+      .from('siswa')
+      .insert([{ nis: nisBersih || null, nama_siswa: namaBersih, kelas: kelasBersih, aktif: true }])
+      .select('id')
+      .single();
+    if (errS) throw errS;
+    siswaId = baru.id;
+  }
+
+  const ekskulIds = [item.ekskul_1_id, item.ekskul_2_id, item.ekskul_3_id].filter(Boolean);
+  for (const eid of ekskulIds) {
+    const { error: errAnggota } = await supabase
+      .from('anggota_ekskul')
+      .upsert(
+        [{ ekskul_id: eid, siswa_id: siswaId, tahun_ajaran: item.tahun_ajaran || '2026/2027', aktif: true }],
+        { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' }
+      );
+    if (errAnggota) throw errAnggota;
+  }
+
+  const { error: errUp } = await supabase
+    .from('pendaftaran_ekskul')
+    .update({ status: 'disetujui' })
+    .eq('id', item.id);
+  if (errUp) throw errUp;
+}
+
 async function setujuiPendaftaran(item) {
   try {
-    let siswaId = null;
-    if (item.nis) {
-      const { data: ex } = await supabase.from('siswa').select('id').eq('nis', item.nis).maybeSingle();
-      if (ex) siswaId = ex.id;
-    }
-    if (!siswaId) {
-      const { data: ex2 } = await supabase
-        .from('siswa')
-        .select('id')
-        .eq('nama_siswa', item.nama_lengkap)
-        .eq('kelas', item.kelas)
-        .maybeSingle();
-      if (ex2) siswaId = ex2.id;
-    }
-    if (!siswaId) {
-      const { data: baru, error: errS } = await supabase
-        .from('siswa')
-        .insert([{ nis: item.nis || null, nama_siswa: item.nama_lengkap, kelas: item.kelas }])
-        .select('id')
-        .single();
-      if (errS) throw errS;
-      siswaId = baru.id;
-    }
-
-    const ekskulIds = [item.ekskul_1_id, item.ekskul_2_id, item.ekskul_3_id].filter(Boolean);
-    for (const eid of ekskulIds) {
-      await supabase
-        .from('anggota_ekskul')
-        .upsert(
-          [{ ekskul_id: eid, siswa_id: siswaId, tahun_ajaran: item.tahun_ajaran || '2026/2027', aktif: true }],
-          { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' }
-        );
-    }
-
-    const { error: errUp } = await supabase
-      .from('pendaftaran_ekskul')
-      .update({ status: 'disetujui' })
-      .eq('id', item.id);
-    if (errUp) throw errUp;
-
+    await prosesSetujuiSatuPendaftaran(item);
     showToast(`${item.nama_lengkap} disetujui & otomatis masuk daftar peserta ekskul!`);
     await muatPendaftaran();
     await muatMasterAdmin();
     ctx.onMasterChanged();
   } catch (err) {
     alert('Gagal memproses persetujuan: ' + err.message);
+  }
+}
+
+async function setujuiSemuaPendaftaran() {
+  const pendingList = cachedPendaftaran.filter((p) => p.status === 'menunggu');
+  if (pendingList.length === 0) {
+    return showToast('Tidak ada pendaftar yang menunggu persetujuan.');
+  }
+
+  const konfirmasi = confirm(
+    `Setujui sekaligus ${pendingList.length} pendaftar yang sedang menunggu?\n\nSemua santri akan otomatis masuk ke master data dan daftar presensi ekskul pilihannya.`
+  );
+  if (!konfirmasi) return;
+
+  const btn = $('btnSetujuiSemuaDaftar');
+  const btnMuat = $('btnMuatPendaftaran');
+  if (btn) btn.disabled = true;
+  if (btnMuat) btnMuat.disabled = true;
+
+  let berhasil = 0;
+  let gagal = 0;
+
+  for (let i = 0; i < pendingList.length; i++) {
+    if (btn) btn.textContent = `Memproses (${i + 1}/${pendingList.length})...`;
+    try {
+      await prosesSetujuiSatuPendaftaran(pendingList[i]);
+      berhasil++;
+    } catch (err) {
+      console.error('Gagal menyetujui:', pendingList[i].nama_lengkap, err);
+      gagal++;
+    }
+  }
+
+  if (btn) btn.disabled = false;
+  if (btnMuat) btnMuat.disabled = false;
+
+  await muatPendaftaran();
+  await muatMasterAdmin();
+  ctx.onMasterChanged();
+
+  if (gagal === 0) {
+    showToast(`Berhasil! ${berhasil} pendaftar disetujui & masuk daftar presensi ekskul.`);
+  } else {
+    alert(`Selesai diproses:\n• Berhasil: ${berhasil} santri\n• Gagal: ${gagal} santri\n\nSilakan klik Muat Ulang untuk mengecek sisa data yang gagal.`);
   }
 }
 
@@ -558,6 +632,7 @@ export function initJadwalModule(context) {
 
   $('filterStatusDaftar').addEventListener('change', muatPendaftaran);
   $('btnMuatPendaftaran').addEventListener('click', muatPendaftaran);
+  $('btnSetujuiSemuaDaftar')?.addEventListener('click', setujuiSemuaPendaftaran);
 
   $('daftarPendaftaranList').addEventListener('click', async (e) => {
     const btnCetak = e.target.closest('.btn-cetak-daftar');
