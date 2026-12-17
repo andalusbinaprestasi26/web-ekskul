@@ -3,6 +3,8 @@ import {
   formatWaktuWIB, SignaturePad, buatFotoBerwatermark, uploadFotoKeDrive
 } from './config.js';
 import { cetakForm0304, cetakForm0306 } from './cetak.js';
+import { bukaModalProposalHonor } from './proposal.js';
+
 
 let ctx = { user: null, profile: null, onDataChanged: () => {} };
 let cachedRiwayat = [];
@@ -295,6 +297,14 @@ export function initJurnalModule(context) {
   $('btnRefreshGps').addEventListener('click', deteksiLokasiGPS);
   $('btnClearTtd').addEventListener('click', () => signaturePad.clear());
   $('btnMuatRiwayat').addEventListener('click', muatRiwayat);
+  $('btnBukaProposalHonor')?.addEventListener('click', () => {
+    bukaModalProposalHonor({
+      riwayat: cachedRiwayat,
+      bulan: $('filterBulan').value,
+      profile: ctx.profile
+    });
+  });
+
 
   // Saat memilih ekskul: isi otomatis metadata + hitung Pertemuan ke-N + muat daftar siswa
   $('inputEkskul').addEventListener('change', async (e) => {
