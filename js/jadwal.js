@@ -5,6 +5,9 @@ let ctx = { profile: null, onMasterChanged: () => {} };
 let cachedJadwal = [];
 let cachedPendaftaran = [];
 let cachedAdminPelatih = [];
+let cachedAdminEkskul = [];
+let cachedAdminSiswa = [];
+let cachedPesertaEkskul = [];
 
 function bukaModalEditJadwal(item) {
   if (!$('modalEditJadwal') || !item) return;
@@ -24,6 +27,58 @@ function bukaModalEditJadwal(item) {
 
 function tutupModalEditJadwal() {
   $('modalEditJadwal')?.classList.add('hidden');
+}
+
+function bukaModalPindahEkskul(peserta, ekskulAsalId, namaEkskulAsal) {
+  if (!$('modalPindahEkskul') || !peserta) return;
+  const tujuanOpts = cachedAdminEkskul.filter((e) => Number(e.id) !== Number(ekskulAsalId));
+  if (tujuanOpts.length === 0) {
+    return showToast('Belum ada cabang ekskul lain sebagai tujuan pindah.');
+  }
+
+  $('pindahSiswaId').value = peserta.siswa_id;
+  $('pindahEkskulAsalId').value = ekskulAsalId;
+  $('pindahTahunAjaran').value = peserta.tahun_ajaran || '2026/2027';
+  $('infoPindahPeserta').textContent = `${peserta.nama_siswa} (${peserta.kelas}) — dari ${namaEkskulAsal}`;
+  $('pindahEkskulTujuan').innerHTML = '<option value="">-- Pilih Ekskul Tujuan --</option>' +
+    tujuanOpts.map((e) => `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}</option>`).join('');
+
+  $('modalPindahEkskul').classList.remove('hidden');
+  setTimeout(() => $('pindahEkskulTujuan')?.focus(), 50);
+}
+
+function tutupModalPindahEkskul() {
+  $('modalPindahEkskul')?.classList.add('hidden');
+}
+
+function bukaModalNaikKelas() {
+  if (!$('modalNaikKelas')) return;
+  const counts = new Map();
+  for (const s of cachedAdminSiswa) {
+    const k = (s.kelas || '').trim();
+    if (!k) continue;
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+
+  const kelasList = Array.from(counts.entries())
+    .sort((a, b) => a[0].localeCompare(b[0], 'id', { numeric: true }));
+
+  if (kelasList.length === 0) {
+    return showToast('Belum ada data kelas santri aktif.');
+  }
+
+  $('naikKelasAsal').innerHTML = '<option value="">-- Pilih Kelas Asal --</option>' +
+    kelasList.map(([k, jml]) => `<option value="${escapeHtml(k)}">${escapeHtml(k)} (${jml} santri)</option>`).join('');
+  $('naikKelasAksi').value = 'naik';
+  $('naikKelasTujuan').value = '';
+  $('naikKelasTujuan').required = true;
+  $('wrapNaikKelasTujuan').classList.remove('hidden');
+  $('infoLulusKelas').classList.add('hidden');
+  $('modalNaikKelas').classList.remove('hidden');
+}
+
+function tutupModalNaikKelas() {
+  $('modalNaikKelas')?.classList.add('hidden');
 }
 
 function renderAdminPilihPelatih(keyword = '') {
@@ -101,6 +156,101 @@ function renderAdminPilihPelatih(keyword = '') {
   } else if (nilaiLama && filtered.some((p) => p.id === nilaiLama)) {
     selectEl.value = nilaiLama;
   }
+}
+
+function renderTabelPesertaEkskul() {
+  const tbody = $('tabelKelolaPesertaBody');
+  const badge = $('badgeJumlahPesertaEkskul');
+  if (!tbody) return;
+
+  const q = ($('cariKelolaPeserta')?.value || '').trim().toLowerCase();
+  const filtered = q
+    ? cachedPesertaEkskul.filter((p) =>
+        (p.nama_siswa || '').toLowerCase().includes(q) ||
+        (p.kelas || '').toLowerCase().includes(q) ||
+        (p.nis || '').toLowerCase().includes(q)
+      )
+    : cachedPesertaEkskul;
+
+  if (badge) {
+    badge.textContent = q
+      ? `${filtered.length} / ${cachedPesertaEkskul.length} Santri`
+      : `${cachedPesertaEkskul.length} Santri`;
+  }
+
+  if (!$('filterKelolaEkskul')?.value) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Pilih cabang ekskul untuk melihat daftar peserta.</td></tr>';
+    return;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${q ? 'Tidak ada peserta yang cocok dengan pencarian.' : 'Belum ada peserta aktif pada cabang ekskul ini.'}</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((p, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td><strong>${escapeHtml(p.nama_siswa)}</strong></td>
+      <td>${escapeHtml(p.kelas || '-')}</td>
+      <td>${escapeHtml(p.nis || '-')}</td>
+      <td>${escapeHtml(p.tahun_ajaran || '-')}</td>
+      <td>
+        <div class="inline-actions" style="flex-wrap:nowrap;">
+          <button type="button" class="btn btn-soft btn-sm btn-pindah-peserta" data-siswa-id="${p.siswa_id}">🔄 Pindah</button>
+          <button type="button" class="btn btn-danger btn-sm btn-keluar-peserta" data-siswa-id="${p.siswa_id}" data-nama="${escapeHtml(p.nama_siswa)}">✕ Keluarkan</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+export async function muatPesertaEkskul() {
+  if (ctx.profile?.role !== 'admin') return;
+  const selectEl = $('filterKelolaEkskul');
+  const tbody = $('tabelKelolaPesertaBody');
+  if (!selectEl || !tbody) return;
+
+  const ekskulId = Number(selectEl.value);
+  if (!ekskulId) {
+    cachedPesertaEkskul = [];
+    renderTabelPesertaEkskul();
+    return;
+  }
+
+  tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Memuat daftar peserta...</td></tr>';
+
+  const { data, error } = await supabase
+    .from('anggota_ekskul')
+    .select('siswa_id, tahun_ajaran, siswa:siswa_id (id, nis, nama_siswa, kelas, aktif)')
+    .eq('ekskul_id', ekskulId)
+    .eq('aktif', true);
+
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Gagal memuat: ${escapeHtml(error.message)}</td></tr>`;
+    return;
+  }
+
+  const mapUnik = new Map();
+  for (const row of data || []) {
+    if (!row.siswa || row.siswa.aktif === false) continue;
+    if (!mapUnik.has(row.siswa.id)) {
+      mapUnik.set(row.siswa.id, {
+        siswa_id: row.siswa.id,
+        nis: row.siswa.nis || '',
+        nama_siswa: row.siswa.nama_siswa || '',
+        kelas: row.siswa.kelas || '',
+        tahun_ajaran: row.tahun_ajaran || '2026/2027'
+      });
+    }
+  }
+
+  cachedPesertaEkskul = Array.from(mapUnik.values()).sort((a, b) =>
+    a.kelas.localeCompare(b.kelas, 'id', { numeric: true }) ||
+    a.nama_siswa.localeCompare(b.nama_siswa, 'id')
+  );
+
+  renderTabelPesertaEkskul();
 }
 
 export async function muatJadwal() {
@@ -208,14 +358,32 @@ export async function muatMasterAdmin() {
     supabase.from('siswa').select('id, nama_siswa, kelas').eq('aktif', true).order('nama_siswa')
   ]);
 
-  const optEkskul = (ekskul || []).map((e) => `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}</option>`).join('');
+  cachedAdminEkskul = ekskul || [];
+  cachedAdminPelatih = pelatih || [];
+  cachedAdminSiswa = siswa || [];
+
+  const optEkskul = cachedAdminEkskul.map((e) => `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}</option>`).join('');
   $('adminPilihEkskulPelatih').innerHTML = optEkskul || '<option value="">Belum ada ekskul</option>';
   $('adminPilihEkskulSiswa').innerHTML = optEkskul || '<option value="">Belum ada ekskul</option>';
 
-  cachedAdminPelatih = pelatih || [];
+  const filterKelola = $('filterKelolaEkskul');
+  if (filterKelola) {
+    const prevVal = filterKelola.value;
+    filterKelola.innerHTML = optEkskul
+      ? `<option value="">-- Pilih Cabang Ekskul --</option>${optEkskul}`
+      : '<option value="">Belum ada ekskul aktif</option>';
+
+    if (prevVal && cachedAdminEkskul.some((e) => String(e.id) === String(prevVal))) {
+      filterKelola.value = prevVal;
+    } else if (cachedAdminEkskul.length > 0) {
+      filterKelola.value = String(cachedAdminEkskul[0].id);
+    }
+    await muatPesertaEkskul();
+  }
+
   renderAdminPilihPelatih($('cariAdminPelatih')?.value || '');
 
-  $('adminPilihSiswa').innerHTML = (siswa || [])
+  $('adminPilihSiswa').innerHTML = cachedAdminSiswa
     .map((s) => `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas)}</option>`).join('');
 }
 
@@ -521,6 +689,150 @@ export function initJadwalModule(context) {
     renderAdminPilihPelatih(e.target.value);
   });
 
+  // Kelola Peserta & Pindah Ekskul (Khusus Admin)
+  $('filterKelolaEkskul')?.addEventListener('change', muatPesertaEkskul);
+  $('btnMuatPesertaEkskul')?.addEventListener('click', muatPesertaEkskul);
+  $('cariKelolaPeserta')?.addEventListener('input', renderTabelPesertaEkskul);
+
+  $('tabelKelolaPesertaBody')?.addEventListener('click', async (e) => {
+    const selectEkskul = $('filterKelolaEkskul');
+    const ekskulId = Number(selectEkskul?.value);
+    const namaEkskul = selectEkskul?.options[selectEkskul.selectedIndex]?.text || 'ekskul ini';
+
+    const btnPindah = e.target.closest('.btn-pindah-peserta');
+    if (btnPindah) {
+      const siswaId = Number(btnPindah.dataset.siswaId);
+      const peserta = cachedPesertaEkskul.find((p) => Number(p.siswa_id) === siswaId);
+      if (peserta) bukaModalPindahEkskul(peserta, ekskulId, namaEkskul);
+      return;
+    }
+
+    const btnKeluar = e.target.closest('.btn-keluar-peserta');
+    if (btnKeluar) {
+      const siswaId = Number(btnKeluar.dataset.siswaId);
+      const namaSantri = btnKeluar.dataset.nama || 'santri ini';
+      if (!confirm(`Keluarkan ${namaSantri} dari daftar peserta ${namaEkskul}?`)) return;
+
+      btnKeluar.disabled = true;
+      btnKeluar.textContent = 'Memproses...';
+
+      const { error } = await supabase.rpc('admin_keluarkan_peserta_ekskul', {
+        p_ekskul_id: ekskulId,
+        p_siswa_id: siswaId
+      });
+
+      if (error) {
+        btnKeluar.disabled = false;
+        btnKeluar.textContent = '✕ Keluarkan';
+        return alert('Gagal mengeluarkan peserta: ' + error.message);
+      }
+
+      showToast(`${namaSantri} dikeluarkan dari ${namaEkskul}.`);
+      await muatPesertaEkskul();
+      ctx.onMasterChanged();
+    }
+  });
+
+  // Modal Pindah Ekskul
+  $('btnTutupModalPindah')?.addEventListener('click', tutupModalPindahEkskul);
+  $('btnBatalPindahEkskul')?.addEventListener('click', tutupModalPindahEkskul);
+  $('modalPindahEkskul')?.addEventListener('click', (e) => {
+    if (e.target === $('modalPindahEkskul')) tutupModalPindahEkskul();
+  });
+
+  $('formPindahEkskul')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const siswaId = Number($('pindahSiswaId').value);
+    const asalId = Number($('pindahEkskulAsalId').value);
+    const tujuanId = Number($('pindahEkskulTujuan').value);
+    const tahunAjaran = $('pindahTahunAjaran').value || '2026/2027';
+
+    if (!tujuanId) return showToast('Pilih cabang ekskul tujuan terlebih dahulu.');
+
+    const btn = $('btnSimpanPindahEkskul');
+    btn.disabled = true;
+    btn.textContent = 'Memindahkan...';
+
+    try {
+      const { error } = await supabase.rpc('admin_pindah_peserta_ekskul', {
+        p_siswa_id: siswaId,
+        p_ekskul_asal_id: asalId,
+        p_ekskul_tujuan_id: tujuanId,
+        p_tahun_ajaran: tahunAjaran
+      });
+      if (error) throw error;
+
+      tutupModalPindahEkskul();
+      showToast('Santri berhasil dipindahkan ke cabang ekskul tujuan!');
+      await muatPesertaEkskul();
+      ctx.onMasterChanged();
+    } catch (err) {
+      alert('Gagal memindahkan santri: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Pindahkan Sekarang';
+    }
+  });
+
+  // Modal Naik / Lulus Kelas Massal
+  $('btnBukaNaikKelas')?.addEventListener('click', bukaModalNaikKelas);
+  $('btnTutupModalNaikKelas')?.addEventListener('click', tutupModalNaikKelas);
+  $('btnBatalNaikKelas')?.addEventListener('click', tutupModalNaikKelas);
+  $('modalNaikKelas')?.addEventListener('click', (e) => {
+    if (e.target === $('modalNaikKelas')) tutupModalNaikKelas();
+  });
+
+  $('naikKelasAksi')?.addEventListener('change', (e) => {
+    const isLulus = e.target.value === 'lulus';
+    $('wrapNaikKelasTujuan').classList.toggle('hidden', isLulus);
+    $('naikKelasTujuan').required = !isLulus;
+    $('infoLulusKelas').classList.toggle('hidden', !isLulus);
+  });
+
+  $('formNaikKelas')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const kelasAsal = $('naikKelasAsal').value;
+    const aksi = $('naikKelasAksi').value;
+    const kelasTujuan = $('naikKelasTujuan').value.trim();
+
+    if (!kelasAsal) return showToast('Pilih kelas asal terlebih dahulu.');
+    if (aksi === 'naik' && !kelasTujuan) return showToast('Ketik nama kelas tujuan.');
+    if (aksi === 'naik' && kelasTujuan.toLowerCase() === kelasAsal.toLowerCase()) {
+      return showToast('Nama kelas tujuan harus berbeda dengan kelas asal.');
+    }
+
+    const pesanKonfirmasi = aksi === 'lulus'
+      ? `Luluskan & nonaktifkan seluruh santri di kelas "${kelasAsal}"?\n\nSantri tidak akan muncul lagi di daftar presensi & formulir pendaftaran.`
+      : `Pindahkan seluruh santri aktif dari kelas "${kelasAsal}" ke kelas "${kelasTujuan}"?`;
+    if (!confirm(pesanKonfirmasi)) return;
+
+    const btn = $('btnSimpanNaikKelas');
+    btn.disabled = true;
+    btn.textContent = 'Memproses...';
+
+    try {
+      const { data: jumlah, error } = await supabase.rpc('admin_ubah_kelas_massal', {
+        p_kelas_asal: kelasAsal,
+        p_aksi: aksi,
+        p_kelas_tujuan: aksi === 'naik' ? kelasTujuan : null
+      });
+      if (error) throw error;
+
+      tutupModalNaikKelas();
+      const infoHasil = aksi === 'lulus'
+        ? `${jumlah ?? 0} santri kelas ${kelasAsal} berhasil dinonaktifkan (lulus).`
+        : `${jumlah ?? 0} santri berhasil dipindahkan dari ${kelasAsal} ke ${kelasTujuan}.`;
+      showToast(infoHasil);
+      await muatMasterAdmin();
+      ctx.onMasterChanged();
+    } catch (err) {
+      alert('Gagal memproses perubahan kelas: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Proses Sekarang';
+    }
+  });
+
   $('filterJadwalPesantren').addEventListener('change', muatJadwal);
   $('btnCetakJadwal0302').addEventListener('click', () => {
     const first = cachedJadwal[0] || {};
@@ -747,12 +1059,21 @@ export function initJadwalModule(context) {
 
   $('formTambahAnggota').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { error } = await supabase.from('anggota_ekskul').insert([{
-      siswa_id: Number($('adminPilihSiswa').value),
-      ekskul_id: Number($('adminPilihEkskulSiswa').value)
-    }]);
+    const { error } = await supabase
+      .from('anggota_ekskul')
+      .upsert(
+        [{
+          siswa_id: Number($('adminPilihSiswa').value),
+          ekskul_id: Number($('adminPilihEkskulSiswa').value),
+          tahun_ajaran: '2026/2027',
+          aktif: true
+        }],
+        { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' }
+      );
     if (error) return alert(error.message);
     showToast('Santri berhasil ditambahkan ke peserta ekskul!');
+    await muatPesertaEkskul();
+    ctx.onMasterChanged();
   });
 
   $('btnDownloadTemplateSiswa').addEventListener('click', () => {
