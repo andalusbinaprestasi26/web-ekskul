@@ -1,584 +1,574 @@
-import {
-  supabase, $, showToast, escapeHtml, getTodayISO, getMonthRange,
-  formatWaktuWIB, SignaturePad, buatFotoBerwatermark, uploadFotoKeDrive
-} from './config.js';
-import { cetakForm0304, cetakForm0306 } from './cetak.js';
+import { $, escapeHtml, showToast, getTodayISO } from './config.js';
 
-let ctx = { user: null, profile: null, onDataChanged: () => {} };
-let cachedRiwayat = [];
-let cachedRekapPelatih = [];
-let signaturePad = null;
+const STORAGE_SETTINGS_KEY = 'binpres_proposal_settings_v1';
+const STORAGE_TARIF_KEY = 'binpres_proposal_tarif_v1';
 
-let rawPhotoFile = null;
-let watermarkedBase64 = null;
-let photoCaptureTimeISO = null;
-let gpsState = { ready: false, lat: null, lng: null, address: 'Lokasi belum terdeteksi' };
+const NAMA_BULAN = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+const ROMAWI_BULAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
-function setGpsUI(status, text) {
-  const badge = $('gpsBadge');
-  badge.className = `gps-banner gps-${status}`;
-  $('gpsText').textContent = text;
+let proposalState = {
+  riwayat: [],
+  bulan: '',
+  profile: null,
+  rows: [],
+  initialized: false
+};
+
+function formatRupiah(angka) {
+  return 'Rp ' + Math.round(Number(angka) || 0).toLocaleString('id-ID');
 }
 
-export async function deteksiLokasiGPS() {
-  if (!navigator.geolocation) {
-    gpsState = { ready: false, lat: null, lng: null, address: 'Perangkat tidak mendukung GPS' };
-    setGpsUI('error', gpsState.address);
-    return;
-  }
-  setGpsUI('loading', 'Mencari titik koordinat GPS...');
-
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        let address = `Koordinat ${lat}, ${lng}`;
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=17&accept-language=id`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            if (data.display_name) {
-              address = data.display_name.split(',').slice(0, 4).join(',').trim();
-            }
-          }
-        } catch { /* fallback ke koordinat */ }
-
-        gpsState = { ready: true, lat, lng, address };
-        setGpsUI('ready', `${address} (${lat}, ${lng})`);
-        if (rawPhotoFile) await renderWatermarkFoto(rawPhotoFile);
-        resolve();
-      },
-      (err) => {
-        const msg = err.code === 1
-          ? 'Izin lokasi ditolak browser. Aktifkan izin lokasi lalu klik Perbarui GPS.'
-          : 'Gagal mendapatkan sinyal GPS. Klik Perbarui GPS untuk mencoba lagi.';
-        gpsState = { ready: false, lat: null, lng: null, address: 'Lokasi tidak terdeteksi' };
-        setGpsUI('error', msg);
-        resolve();
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
-    );
-  });
+function terbilangCore(n) {
+  const satuan = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
+  n = Math.floor(Number(n) || 0);
+  if (n < 12) return satuan[n];
+  if (n < 20) return `${terbilangCore(n - 10)} Belas`;
+  if (n < 100) return `${terbilangCore(Math.floor(n / 10))} Puluh ${terbilangCore(n % 10)}`.trim();
+  if (n < 200) return `Seratus ${terbilangCore(n - 100)}`.trim();
+  if (n < 1000) return `${terbilangCore(Math.floor(n / 100))} Ratus ${terbilangCore(n % 100)}`.trim();
+  if (n < 2000) return `Seribu ${terbilangCore(n - 1000)}`.trim();
+  if (n < 1000000) return `${terbilangCore(Math.floor(n / 1000))} Ribu ${terbilangCore(n % 1000)}`.trim();
+  if (n < 1000000000) return `${terbilangCore(Math.floor(n / 1000000))} Juta ${terbilangCore(n % 1000000)}`.trim();
+  return `${terbilangCore(Math.floor(n / 1000000000))} Miliar ${terbilangCore(n % 1000000000)}`.trim();
 }
 
-async function renderWatermarkFoto(file) {
+function terbilangRupiah(angka) {
+  const n = Math.round(Number(angka) || 0);
+  if (n <= 0) return 'Nol Rupiah';
+  return terbilangCore(n).replace(/\s+/g, ' ').trim() + ' Rupiah';
+}
+
+function formatPeriodeBulan(ym) {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return 'Semua Periode';
+  const [y, m] = ym.split('-').map(Number);
+  return `${NAMA_BULAN[m - 1] || ''} ${y}`.trim();
+}
+
+function formatTanggalPanjangID(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return `${d} ${NAMA_BULAN[m - 1] || ''} ${y}`;
+}
+
+function loadJSON(key, fallback) {
   try {
-    $('fotoStatusText').textContent = 'Memproses kompresi & stempel GPS...';
-    const sel = $('inputEkskul');
-    const namaEkskul = sel.value ? sel.options[sel.selectedIndex].text : 'Ekstrakurikuler';
-    const hasil = await buatFotoBerwatermark(file, {
-      namaEkskul,
-      namaPelatih: ctx.profile?.nama_lengkap || 'Pembina',
-      captureTimeISO: photoCaptureTimeISO,
-      gpsReady: gpsState.ready,
-      address: gpsState.address,
-      lat: gpsState.lat,
-      lng: gpsState.lng
-    });
-    watermarkedBase64 = hasil.base64;
-    $('fotoPreview').src = hasil.dataUrl;
-    $('fotoPreviewWrap').classList.remove('hidden');
-    $('fotoStatusText').textContent = `Siap diunggah: ${file.name}`;
-  } catch (err) {
-    showToast(err.message);
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
   }
 }
 
-function hitungLivePersentase() {
-  const items = document.querySelectorAll('.presensi-item');
-  const badge = $('livePersenBadge');
-  if (items.length === 0) {
-    badge.classList.add('hidden');
-    return 0;
-  }
-  let hadir = 0;
-  items.forEach((item) => {
-    const id = item.dataset.siswaId;
-    const checked = item.querySelector(`input[name="status_${id}"]:checked`);
-    if (checked && checked.value === 'Hadir') hadir++;
-  });
-  const persen = Math.round((hadir / items.length) * 100);
-  badge.textContent = `Hadir: ${hadir}/${items.length} (${persen}%)`;
-  badge.classList.remove('hidden');
-  return persen;
+function saveJSON(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch { /* abaikan jika storage penuh */ }
 }
 
-export async function muatDropdownEkskul() {
-  let daftarEkskul = [];
-  if (ctx.profile.role === 'admin') {
-    const { data } = await supabase
-      .from('ekskul')
-      .select('id, nama_ekskul, pesantren, jenjang, jam_latihan, semester, tahun_ajaran')
-      .eq('aktif', true)
-      .order('nama_ekskul');
-    daftarEkskul = data || [];
-  } else {
-    const { data } = await supabase
-      .from('ekskul_pelatih')
-      .select('ekskul:ekskul_id (id, nama_ekskul, pesantren, jenjang, jam_latihan, semester, tahun_ajaran)')
-      .eq('pelatih_id', ctx.user.id);
-    daftarEkskul = (data || []).map((r) => r.ekskul).filter(Boolean);
-  }
+function bangunRekapProposal() {
+  const hanyaDisetujui = $('propHanyaDisetujui')?.checked !== false;
+  const tarifDefault = Math.max(0, Number($('propTarifDefault')?.value) || 0);
+  const savedTarifs = loadJSON(STORAGE_TARIF_KEY, {});
 
-  const opts = daftarEkskul
-    .map((e) => `<option value="${e.id}" data-pesantren="${escapeHtml(e.pesantren || 'Putra')}" data-jenjang="${escapeHtml(e.jenjang || 'SMA')}" data-jam="${escapeHtml(e.jam_latihan || '')}" data-semester="${escapeHtml(e.semester || 'Ganjil')}" data-tahun="${escapeHtml(e.tahun_ajaran || '2026/2027')}">${escapeHtml(e.nama_ekskul)}</option>`)
-    .join('');
-
-  $('inputEkskul').innerHTML = `<option value="">-- Pilih Ekskul --</option>${opts}`;
-  $('filterEkskul').innerHTML = `<option value="">Semua Ekskul</option>${opts}`;
-}
-
-export async function muatRiwayat() {
-  const bulan = $('filterBulan').value;
-  const ekskulId = $('filterEkskul').value;
-  const statusFilter = $('filterStatusJurnal').value;
-  const container = $('daftarRiwayatJurnal');
-  container.innerHTML = '<div class="card"><p class="empty-state">Memuat riwayat kegiatan...</p></div>';
-
-  let query = supabase
-    .from('jurnal_kegiatan')
-    .select(`
-      id, pelatih_id, tanggal, jam_pelaksanaan, pertemuan_ke, pesantren, jenjang, semester, tahun_pelajaran,
-      kompetensi_dasar, materi, kegiatan, catatan, foto_url, ttd_data,
-      waktu_ambil, lokasi_teks, latitude, longitude, persentase_hadir, status_validasi,
-      ekskul:ekskul_id (nama_ekskul),
-      pelatih:pelatih_id (nama_lengkap),
-      presensi_siswa (status, siswa:siswa_id (nama_siswa, kelas))
-    `)
-    .order('tanggal', { ascending: false })
-    .order('created_at', { ascending: false });
-
-  if (bulan) {
-    const { start, end } = getMonthRange(bulan);
-    query = query.gte('tanggal', start).lte('tanggal', end);
-  }
-  if (ekskulId) query = query.eq('ekskul_id', Number(ekskulId));
-  if (statusFilter) query = query.eq('status_validasi', statusFilter);
-
-  const { data, error } = await query;
-  if (error) {
-    container.innerHTML = `<div class="card"><p class="empty-state">Gagal memuat: ${escapeHtml(error.message)}</p></div>`;
-    return;
-  }
-
-  cachedRiwayat = data || [];
-  renderRiwayat(cachedRiwayat);
-  if (ctx.profile.role === 'admin') renderRekapPelatih(cachedRiwayat);
-}
-
-function renderRiwayat(list) {
-  const container = $('daftarRiwayatJurnal');
-  if (list.length === 0) {
-    container.innerHTML = '<div class="card"><p class="empty-state">Belum ada jurnal pada filter ini.</p></div>';
-    return;
-  }
-
-  const isAdmin = ctx.profile.role === 'admin';
-  container.innerHTML = list.map((j) => {
-    const c = { Hadir: 0, Sakit: 0, Izin: 0, Alpa: 0 };
-    (j.presensi_siswa || []).forEach((p) => { if (c[p.status] !== undefined) c[p.status]++; });
-    const total = c.Hadir + c.Sakit + c.Izin + c.Alpa;
-    const persen = total > 0 ? Math.round((c.Hadir / total) * 100) : (j.persentase_hadir ?? 0);
-
-    const waktuInfo = j.waktu_ambil ? formatWaktuWIB(new Date(j.waktu_ambil)) : j.tanggal;
-    const mapChip = (j.latitude && j.longitude)
-      ? `<a class="chip chip-map" href="https://www.google.com/maps?q=${j.latitude},${j.longitude}" target="_blank" rel="noopener">📍 ${escapeHtml(j.lokasi_teks || `${j.latitude}, ${j.longitude}`)}</a>`
-      : (j.lokasi_teks ? `<span class="chip">📍 ${escapeHtml(j.lokasi_teks)}</span>` : '');
-
-    const ttdHtml = (j.ttd_data && j.ttd_data.startsWith('data:image/'))
-      ? `<div class="ttd-preview-card"><img src="${j.ttd_data}" alt="TTD Pembina" /><span>TTD Pembina</span></div>`
-      : `<span class="muted">Tanpa TTD</span>`;
-
-    const bolehHapus = isAdmin || (j.pelatih_id === ctx.user.id && j.status_validasi !== 'disetujui');
-
-    const tombolAdmin = isAdmin ? `
-      <button type="button" class="btn btn-soft btn-sm btn-cetak-0304" data-id="${j.id}">🖨️ Absensi 03.04</button>
-      <button type="button" class="btn btn-success btn-sm btn-validasi" data-id="${j.id}" data-status="disetujui">Setujui</button>
-      <button type="button" class="btn btn-danger btn-sm btn-validasi" data-id="${j.id}" data-status="ditolak">Tolak</button>
-    ` : '';
-
-    const tombolHapus = bolehHapus ? `
-      <button type="button" class="btn btn-danger btn-sm btn-hapus-jurnal" data-id="${j.id}" data-ekskul="${escapeHtml(j.ekskul?.nama_ekskul || 'Jurnal')}">🗑️ Hapus</button>
-    ` : '';
-
-    return `
-      <article class="jurnal-card">
-        <a href="${escapeHtml(j.foto_url || '#')}" target="_blank" rel="noopener">
-          <img class="jurnal-thumb" src="${escapeHtml(j.foto_url || '')}" alt="Dokumentasi latihan" loading="lazy" />
-        </a>
-        <div>
-          <div class="jurnal-top">
-            <div>
-              <div class="jurnal-title">${escapeHtml(j.ekskul?.nama_ekskul || '-')} <span class="muted">• Pert. ke-${j.pertemuan_ke ?? 1}</span></div>
-              <div class="muted">Pembina: <strong>${escapeHtml(j.pelatih?.nama_lengkap || '-')}</strong> • ${escapeHtml(j.pesantren || 'Putra')} (${escapeHtml(j.jenjang || 'SMA')})</div>
-            </div>
-            <span class="badge badge-${escapeHtml(j.status_validasi)}">${escapeHtml(j.status_validasi)}</span>
-          </div>
-
-          ${j.kompetensi_dasar ? `<p class="muted"><strong>KD:</strong> ${escapeHtml(j.kompetensi_dasar)}</p>` : ''}
-          <p><strong>Materi:</strong> ${escapeHtml(j.materi)}</p>
-          ${j.kegiatan ? `<p class="muted"><strong>Kegiatan:</strong> ${escapeHtml(j.kegiatan)}</p>` : ''}
-          ${j.catatan ? `<p class="muted">Catatan: ${escapeHtml(j.catatan)}</p>` : ''}
-
-          <div class="meta-chips">
-            <span class="chip">🕒 ${escapeHtml(waktuInfo)}</span>
-            ${mapChip}
-            <span class="chip">👥 Hadir ${persen}% (H:${c.Hadir} S:${c.Sakit} I:${c.Izin} A:${c.Alpa})</span>
-          </div>
-
-          <div class="jurnal-footer">
-            ${ttdHtml}
-            <div class="inline-actions">
-              ${tombolAdmin}
-              ${tombolHapus}
-            </div>
-          </div>
-        </div>
-      </article>
-    `;
-  }).join('');
-}
-
-function renderRekapPelatih(list) {
   const map = new Map();
-  list.forEach((j) => {
+  for (const j of proposalState.riwayat) {
+    if (hanyaDisetujui && j.status_validasi !== 'disetujui') continue;
     const namaPelatih = j.pelatih?.nama_lengkap || '-';
     const namaEkskul = j.ekskul?.nama_ekskul || '-';
     const key = `${namaPelatih}__${namaEkskul}`;
+
     if (!map.has(key)) {
+      const tarifTersimpan = savedTarifs[key];
+      const tarif = Number.isFinite(Number(tarifTersimpan)) ? Number(tarifTersimpan) : tarifDefault;
       map.set(key, {
-        'Nama Pelatih': namaPelatih,
-        'Ekstrakurikuler': namaEkskul,
-        'Disetujui': 0,
-        'Menunggu': 0,
-        'Ditolak': 0,
-        'Total Sesi': 0
+        key,
+        nama_pelatih: namaPelatih,
+        nama_ekskul: namaEkskul,
+        jumlah_sesi: 0,
+        tarif,
+        sesi_list: []
       });
     }
     const row = map.get(key);
-    row['Total Sesi']++;
-    if (j.status_validasi === 'disetujui') row['Disetujui']++;
-    if (j.status_validasi === 'menunggu') row['Menunggu']++;
-    if (j.status_validasi === 'ditolak') row['Ditolak']++;
-  });
+    row.jumlah_sesi++;
+    row.sesi_list.push({
+      tanggal: j.tanggal || '-',
+      pertemuan_ke: j.pertemuan_ke ?? 1,
+      materi: j.materi || '-',
+      status: j.status_validasi || '-'
+    });
+  }
 
-  cachedRekapPelatih = Array.from(map.values());
-  const tbody = $('rekapPelatihBody');
-  if (cachedRekapPelatih.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Tidak ada data pada filter ini.</td></tr>';
+  proposalState.rows = Array.from(map.values()).sort((a, b) =>
+    a.nama_pelatih.localeCompare(b.nama_pelatih, 'id') ||
+    a.nama_ekskul.localeCompare(b.nama_ekskul, 'id')
+  );
+  renderTabelProposal();
+}
+
+function hitungTotalProposal() {
+  let grandTotal = 0;
+  for (const r of proposalState.rows) {
+    grandTotal += r.jumlah_sesi * (Number(r.tarif) || 0);
+  }
+  if ($('propTotalDisplay')) $('propTotalDisplay').textContent = formatRupiah(grandTotal);
+  if ($('propTerbilangText')) $('propTerbilangText').textContent = `Terbilang: ${terbilangRupiah(grandTotal)}`;
+  return grandTotal;
+}
+
+function renderTabelProposal() {
+  const tbody = $('propTabelBody');
+  if (!tbody) return;
+
+  if (proposalState.rows.length === 0) {
+    const pesan = $('propHanyaDisetujui')?.checked
+      ? 'Belum ada sesi berstatus "Disetujui" pada periode ini. Validasi jurnal terlebih dahulu atau hapus centang filter.'
+      : 'Tidak ada data jurnal pada periode ini.';
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${pesan}</td></tr>`;
+    hitungTotalProposal();
     return;
   }
 
-  tbody.innerHTML = cachedRekapPelatih.map((r) => `
-    <tr>
-      <td><strong>${escapeHtml(r['Nama Pelatih'])}</strong></td>
-      <td>${escapeHtml(r['Ekstrakurikuler'])}</td>
-      <td><strong style="color:#16a34a;">${r['Disetujui']}</strong></td>
-      <td>${r['Menunggu']}</td>
-      <td>${r['Ditolak']}</td>
-      <td><strong>${r['Total Sesi']}</strong></td>
-    </tr>
-  `).join('');
+  tbody.innerHTML = proposalState.rows.map((r, idx) => {
+    const subtotal = r.jumlah_sesi * (Number(r.tarif) || 0);
+    return `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><strong>${escapeHtml(r.nama_pelatih)}</strong></td>
+        <td>${escapeHtml(r.nama_ekskul)}</td>
+        <td style="text-align:center;"><strong>${r.jumlah_sesi}</strong></td>
+        <td>
+          <input type="number" class="prop-tarif-input" data-idx="${idx}" min="0" step="5000" value="${Number(r.tarif) || 0}" style="width:120px; padding:6px 8px;" />
+        </td>
+        <td id="propSub_${idx}" style="font-weight:700; white-space:nowrap;">${formatRupiah(subtotal)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  hitungTotalProposal();
 }
 
-export function initJurnalModule(context) {
-  ctx = context;
-  signaturePad = new SignaturePad($('ttdCanvas'), $('ttdHint'));
+function simpanPengaturanProposal() {
+  const settings = {
+    tujuan: $('propTujuan')?.value.trim() || '',
+    tarifDefault: Math.max(0, Number($('propTarifDefault')?.value) || 0),
+    namaPemohon: $('propNamaPemohon')?.value.trim() || '',
+    jabatanPemohon: $('propJabatanPemohon')?.value.trim() || '',
+    namaMengetahui: $('propNamaMengetahui')?.value.trim() || '',
+    jabatanMengetahui: $('propJabatanMengetahui')?.value.trim() || '',
+    namaMenyetujui: $('propNamaMenyetujui')?.value.trim() || '',
+    jabatanMenyetujui: $('propJabatanMenyetujui')?.value.trim() || ''
+  };
+  saveJSON(STORAGE_SETTINGS_KEY, settings);
 
-  const today = getTodayISO();
-  $('inputTanggal').value = today;
-  $('filterBulan').value = today.slice(0, 7);
+  const savedTarifs = loadJSON(STORAGE_TARIF_KEY, {});
+  for (const r of proposalState.rows) {
+    savedTarifs[r.key] = Math.max(0, Number(r.tarif) || 0);
+  }
+  saveJSON(STORAGE_TARIF_KEY, savedTarifs);
+}
 
-  $('btnRefreshGps').addEventListener('click', deteksiLokasiGPS);
-  $('btnClearTtd').addEventListener('click', () => signaturePad.clear());
-  $('btnMuatRiwayat').addEventListener('click', muatRiwayat);
-
-  // Proposal Honor Bulanan (khusus Admin, dimuat aman saat tombol diklik)
-  $('btnBukaProposalHonor')?.addEventListener('click', async () => {
-    try {
-      const mod = await import('./proposal.js');
-      mod.bukaModalProposalHonor({
-        riwayat: cachedRiwayat,
-        bulan: $('filterBulan').value,
-        profile: ctx.profile
-      });
-    } catch (err) {
-      alert('Gagal membuka modal proposal. Pastikan file js/proposal.js ada di dalam folder js/.\nDetail: ' + err.message);
-    }
-  });
-
-  // Saat memilih ekskul: isi otomatis metadata + hitung Pertemuan ke-N + muat daftar siswa
-  $('inputEkskul').addEventListener('change', async (e) => {
-    const sel = e.target;
-    const ekskulId = sel.value;
-    const container = $('daftarPresensiSiswa');
-    const info = $('jumlahSiswaInfo');
-    const btnHadirSemua = $('btnHadirSemua');
-
-    if (rawPhotoFile) await renderWatermarkFoto(rawPhotoFile);
-
-    if (!ekskulId) {
-      info.textContent = 'Pilih cabang ekskul untuk menampilkan daftar peserta';
-      btnHadirSemua.classList.add('hidden');
-      $('livePersenBadge').classList.add('hidden');
-      container.innerHTML = '<p class="empty-state">Belum ada peserta yang dimuat.</p>';
-      return;
-    }
-
-    const opt = sel.options[sel.selectedIndex];
-    if (opt.dataset.pesantren) $('inputPesantren').value = opt.dataset.pesantren;
-    if (opt.dataset.jenjang) $('inputJenjang').value = opt.dataset.jenjang;
-    if (opt.dataset.jam) $('inputJam').value = opt.dataset.jam;
-    if (opt.dataset.semester) $('inputSemester').value = opt.dataset.semester;
-    if (opt.dataset.tahun) $('inputTahunPelajaran').value = opt.dataset.tahun;
-
-    container.innerHTML = '<p class="empty-state">Memuat daftar peserta & nomor pertemuan...</p>';
-
-    const [{ data: lastJurnal }, { data: anggota, error }] = await Promise.all([
-      supabase.from('jurnal_kegiatan').select('pertemuan_ke').eq('ekskul_id', ekskulId).order('pertemuan_ke', { ascending: false }).limit(1),
-      supabase.from('anggota_ekskul').select('siswa:siswa_id (id, nis, nama_siswa, kelas)').eq('ekskul_id', ekskulId).eq('aktif', true)
-    ]);
-
-    const nextPertemuan = (lastJurnal && lastJurnal[0]?.pertemuan_ke ? Number(lastJurnal[0].pertemuan_ke) : 0) + 1;
-    $('inputPertemuanKe').value = nextPertemuan;
-
-    if (error) {
-      container.innerHTML = '<p class="empty-state">Gagal memuat daftar peserta.</p>';
-      return;
-    }
-
-    const siswaList = (anggota || [])
-      .map((row) => row.siswa)
-      .filter(Boolean)
-      .sort((a, b) => a.nama_siswa.localeCompare(b.nama_siswa));
-
-    info.textContent = `${siswaList.length} santri terdaftar`;
-    if (siswaList.length === 0) {
-      btnHadirSemua.classList.add('hidden');
-      $('livePersenBadge').classList.add('hidden');
-      container.innerHTML = '<p class="empty-state">Belum ada peserta terdaftar di ekskul ini. Jurnal tetap bisa disimpan.</p>';
-      return;
-    }
-
-    btnHadirSemua.classList.remove('hidden');
-    container.innerHTML = siswaList.map((s) => `
-      <div class="presensi-item" data-siswa-id="${s.id}">
-        <div>
-          <strong>${escapeHtml(s.nama_siswa)}</strong>
-          <div class="muted">${escapeHtml(s.kelas)}${s.nis ? ` • ${escapeHtml(s.nis)}` : ''}</div>
-        </div>
-        <div class="status-pills">
-          ${['Hadir', 'Sakit', 'Izin', 'Alpa'].map((st) => `
-            <label>
-              <input type="radio" name="status_${s.id}" value="${st}" ${st === 'Hadir' ? 'checked' : ''} />
-              <span>${st}</span>
-            </label>
-          `).join('')}
-        </div>
-      </div>
-    `).join('');
-
-    hitungLivePersentase();
-  });
-
-  $('daftarPresensiSiswa').addEventListener('change', hitungLivePersentase);
-
-  $('btnHadirSemua').addEventListener('click', () => {
-    document.querySelectorAll('#daftarPresensiSiswa input[value="Hadir"]').forEach((r) => { r.checked = true; });
-    hitungLivePersentase();
-    showToast('Seluruh peserta ditandai Hadir.');
-  });
-
-  async function handlePilihFoto(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    rawPhotoFile = file;
-    photoCaptureTimeISO = new Date().toISOString();
-    await renderWatermarkFoto(file);
+function cetakDokumenProposal() {
+  if (proposalState.rows.length === 0) {
+    return showToast('Belum ada data kehadiran pelatih untuk dicetak.');
   }
 
-  $('inputFoto').addEventListener('change', handlePilihFoto);
-  $('inputFotoKamera').addEventListener('change', handlePilihFoto);
+  simpanPengaturanProposal();
 
-  $('jurnalForm').addEventListener('submit', async (e) => {
+  const nomorSurat = $('propNomorSurat').value.trim() || '-';
+  const tanggalSurat = formatTanggalPanjangID($('propTanggalSurat').value || getTodayISO());
+  const tujuan = $('propTujuan').value.trim() || 'Bagian Keuangan Pesantren Islam Internasional Al-Andalus';
+  const perihal = $('propPerihal').value.trim() || `Pengajuan Honorarium Pelatih Ekstrakurikuler Bulan ${formatPeriodeBulan(proposalState.bulan)}`;
+  const periodeLabel = formatPeriodeBulan(proposalState.bulan);
+  const sertakanLampiran = $('propSertakanLampiran')?.checked !== false;
+
+  const namaPemohon = $('propNamaPemohon').value.trim() || '........................................';
+  const jabatanPemohon = $('propJabatanPemohon').value.trim() || 'Koordinator Ekstrakurikuler';
+  const namaMengetahui = $('propNamaMengetahui').value.trim() || '........................................';
+  const jabatanMengetahui = $('propJabatanMengetahui').value.trim() || 'Kasi Bina Prestasi';
+  const namaMenyetujui = $('propNamaMenyetujui').value.trim();
+  const jabatanMenyetujui = $('propJabatanMenyetujui').value.trim() || 'Bagian Keuangan';
+
+  const totalSesi = proposalState.rows.reduce((a, r) => a + r.jumlah_sesi, 0);
+  const grandTotal = hitungTotalProposal();
+  const terbilang = terbilangRupiah(grandTotal);
+  const logoUrl = `${window.location.origin}/logo.png`;
+
+  const rowsHtml = proposalState.rows.map((r, i) => `
+    <tr>
+      <td class="tc">${i + 1}</td>
+      <td>${escapeHtml(r.nama_pelatih)}</td>
+      <td>${escapeHtml(r.nama_ekskul)}</td>
+      <td class="tc">${r.jumlah_sesi}</td>
+      <td class="tr">${formatRupiah(r.tarif)}</td>
+      <td class="tr"><strong>${formatRupiah(r.jumlah_sesi * (Number(r.tarif) || 0))}</strong></td>
+    </tr>
+  `).join('');
+
+  let lampiranHtml = '';
+  if (sertakanLampiran) {
+    const semuaSesi = [];
+    for (const r of proposalState.rows) {
+      const sorted = [...r.sesi_list].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+      for (const s of sorted) {
+        semuaSesi.push({
+          pelatih: r.nama_pelatih,
+          ekskul: r.nama_ekskul,
+          tanggal: s.tanggal,
+          pertemuan: s.pertemuan_ke,
+          materi: s.materi
+        });
+      }
+    }
+
+    const lampRows = semuaSesi.map((s, idx) => `
+      <tr>
+        <td class="tc">${idx + 1}</td>
+        <td class="tc" style="white-space:nowrap;">${escapeHtml(formatTanggalPanjangID(s.tanggal))}</td>
+        <td>${escapeHtml(s.pelatih)}</td>
+        <td>${escapeHtml(s.ekskul)}</td>
+        <td class="tc">${s.pertemuan}</td>
+        <td>${escapeHtml(s.materi)}</td>
+      </tr>
+    `).join('');
+
+    lampiranHtml = `
+      <div class="page-break"></div>
+      <div class="lampiran-title">LAMPIRAN RINCIAN PERTEMUAN EKSTRAKURIKULER</div>
+      <div class="lampiran-sub">Periode: ${escapeHtml(periodeLabel)} &bull; Nomor: ${escapeHtml(nomorSurat)}</div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th style="width:34px;">No</th>
+            <th style="width:125px;">Tanggal</th>
+            <th>Nama Pelatih</th>
+            <th>Ekstrakurikuler</th>
+            <th style="width:45px;">Pert.</th>
+            <th>Materi Latihan</th>
+          </tr>
+        </thead>
+        <tbody>${lampRows}</tbody>
+      </table>
+    `;
+  }
+
+  const blokMenyetujuiHtml = namaMenyetujui ? `
+    <div class="ttd-center">
+      <div>Menyetujui,</div>
+      <div>${escapeHtml(jabatanMenyetujui)}</div>
+      <div class="ttd-space"></div>
+      <div class="ttd-name">${escapeHtml(namaMenyetujui)}</div>
+    </div>
+  ` : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Proposal Honor Ekskul - ${escapeHtml(periodeLabel)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 15mm 18mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Times New Roman', Times, serif;
+      font-size: 11pt;
+      line-height: 1.45;
+      color: #111827;
+      margin: 0;
+    }
+    .no-print {
+      background: #0f766e;
+      color: #fff;
+      padding: 10px 16px;
+      font-family: system-ui, sans-serif;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      border-radius: 6px;
+    }
+    .no-print button {
+      background: #fff;
+      color: #0f766e;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    @media print { .no-print { display: none !important; } }
+    .kop {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      border-bottom: 3px double #111827;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+    .kop img { width: 62px; height: 62px; object-fit: contain; }
+    .kop-text { flex: 1; text-align: center; padding-right: 62px; }
+    .kop-yayasan { font-size: 10pt; letter-spacing: 0.5px; }
+    .kop-nama { font-size: 14pt; font-weight: 700; letter-spacing: 0.4px; }
+    .kop-unit { font-size: 11pt; font-weight: 700; margin-top: 2px; }
+    .kop-alamat { font-size: 8.8pt; color: #374151; margin-top: 2px; }
+    .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+    .meta-table td { padding: 1.5px 4px; vertical-align: top; }
+    .meta-table td:first-child { width: 85px; }
+    .meta-table td:nth-child(2) { width: 12px; }
+    .tujuan-box { margin: 8px 0 12px; }
+    p { margin: 0 0 10px; text-align: justify; }
+    .data-table { width: 100%; border-collapse: collapse; margin: 10px 0 12px; font-size: 10pt; }
+    .data-table th, .data-table td { border: 1px solid #1f2937; padding: 5px 7px; }
+    .data-table th { background: #f3f4f6; text-align: center; font-weight: 700; }
+    .tc { text-align: center; }
+    .tr { text-align: right; white-space: nowrap; }
+    .total-row td { background: #f9fafb; font-weight: 700; }
+    .terbilang-box {
+      border: 1px dashed #4b5563;
+      background: #f9fafb;
+      padding: 6px 10px;
+      font-style: italic;
+      font-size: 10pt;
+      margin-bottom: 12px;
+    }
+    .ttd-grid {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 20px;
+      page-break-inside: avoid;
+    }
+    .ttd-col { width: 44%; text-align: center; }
+    .ttd-center { width: 48%; margin: 22px auto 0; text-align: center; page-break-inside: avoid; }
+    .ttd-space { height: 62px; }
+    .ttd-name { font-weight: 700; text-decoration: underline; }
+    .page-break { page-break-before: always; }
+    .lampiran-title { text-align: center; font-size: 12pt; font-weight: 700; margin-bottom: 3px; }
+    .lampiran-sub { text-align: center; font-size: 10pt; color: #374151; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <span>Pratinjau Proposal A4 — pilih <strong>Save as PDF</strong> pada dialog cetak untuk menyimpan file PDF.</span>
+    <button type="button" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+  </div>
+
+  <div class="kop">
+    <img src="${escapeHtml(logoUrl)}" alt="Logo" onerror="this.style.display='none'" />
+    <div class="kop-text">
+      <div class="kop-yayasan">YAYASAN DARUL HIKMAH AL-ANDALUS</div>
+      <div class="kop-nama">PESANTREN ISLAM INTERNASIONAL AL-ANDALUS</div>
+      <div class="kop-unit">BIDANG BINA PRESTASI &amp; EKSTRAKURIKULER</div>
+      <div class="kop-alamat">Sukadamai, Kec. Sukamakmur, Kab. Bogor, Jawa Barat</div>
+    </div>
+  </div>
+
+  <table class="meta-table">
+    <tr>
+      <td>Nomor</td><td>:</td><td>${escapeHtml(nomorSurat)}</td>
+      <td style="text-align:right; white-space:nowrap;">Bogor, ${escapeHtml(tanggalSurat)}</td>
+    </tr>
+    <tr>
+      <td>Lampiran</td><td>:</td><td colspan="2">${sertakanLampiran ? '1 (Satu) Berkas Rincian Pertemuan' : '-'}</td>
+    </tr>
+    <tr>
+      <td>Perihal</td><td>:</td><td colspan="2"><strong>${escapeHtml(perihal)}</strong></td>
+    </tr>
+  </table>
+
+  <div class="tujuan-box">
+    Kepada Yth.<br />
+    <strong>${escapeHtml(tujuan)}</strong><br />
+    di Tempat
+  </div>
+
+  <p><em>Assalamu'alaikum warahmatullahi wabarakatuh.</em></p>
+  <p>
+    Puji syukur kehadirat Allah Subhanahu wa Ta'ala atas segala nikmat dan karunia-Nya. Sehubungan dengan telah terlaksananya kegiatan ekstrakurikuler santri Pesantren Islam Internasional Al-Andalus pada periode bulan <strong>${escapeHtml(periodeLabel)}</strong>, bersama ini kami mengajukan permohonan pencairan honorarium pelatih/pembina ekstrakurikuler berdasarkan rekapitulasi jurnal dan presensi yang telah diverifikasi, dengan rincian sebagai berikut:
+  </p>
+
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th style="width:34px;">No</th>
+        <th>Nama Pelatih / Pembina</th>
+        <th>Cabang Ekstrakurikuler</th>
+        <th style="width:65px;">Jumlah Sesi</th>
+        <th style="width:110px;">Tarif / Sesi</th>
+        <th style="width:120px;">Subtotal</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+      <tr class="total-row">
+        <td colspan="3" class="tc">TOTAL PENGAJUAN</td>
+        <td class="tc">${totalSesi}</td>
+        <td></td>
+        <td class="tr">${formatRupiah(grandTotal)}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="terbilang-box">
+    <strong>Terbilang:</strong> # ${escapeHtml(terbilang)} #
+  </div>
+
+  <p>
+    Demikian surat pengajuan honorarium ini kami sampaikan. Atas perhatian, dukungan, dan kerja samanya kami ucapkan <em>jazakumullahu khairan</em>.
+  </p>
+  <p><em>Wassalamu'alaikum warahmatullahi wabarakatuh.</em></p>
+
+  <div class="ttd-grid">
+    <div class="ttd-col">
+      <div>Mengetahui,</div>
+      <div>${escapeHtml(jabatanMengetahui)}</div>
+      <div class="ttd-space"></div>
+      <div class="ttd-name">${escapeHtml(namaMengetahui)}</div>
+    </div>
+    <div class="ttd-col">
+      <div>Bogor, ${escapeHtml(tanggalSurat)}</div>
+      <div>${escapeHtml(jabatanPemohon)}</div>
+      <div class="ttd-space"></div>
+      <div class="ttd-name">${escapeHtml(namaPemohon)}</div>
+    </div>
+  </div>
+
+  ${blokMenyetujuiHtml}
+  ${lampiranHtml}
+
+  <script>
+    window.addEventListener('load', () => {
+      setTimeout(() => window.print(), 350);
+    });
+  </script>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank');
+  if (!w) return alert('Pop-up diblokir browser. Izinkan pop-up untuk mencetak proposal.');
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+function eksporExcelHonor() {
+  if (proposalState.rows.length === 0) {
+    return showToast('Tidak ada data honor untuk diekspor.');
+  }
+  simpanPengaturanProposal();
+
+  const periodeLabel = formatPeriodeBulan(proposalState.bulan);
+  let totalSesi = 0;
+  let grandTotal = 0;
+
+  const sheetData = proposalState.rows.map((r, i) => {
+    const subtotal = r.jumlah_sesi * (Number(r.tarif) || 0);
+    totalSesi += r.jumlah_sesi;
+    grandTotal += subtotal;
+    return {
+      No: i + 1,
+      Nama_Pelatih: r.nama_pelatih,
+      Cabang_Ekskul: r.nama_ekskul,
+      Jumlah_Sesi: r.jumlah_sesi,
+      Tarif_Per_Sesi: Number(r.tarif) || 0,
+      Subtotal_Rp: subtotal
+    };
+  });
+
+  sheetData.push({
+    No: '',
+    Nama_Pelatih: 'TOTAL PENGAJUAN',
+    Cabang_Ekskul: periodeLabel,
+    Jumlah_Sesi: totalSesi,
+    Tarif_Per_Sesi: '',
+    Subtotal_Rp: grandTotal
+  });
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheetData), 'Pengajuan_Honor');
+  XLSX.writeFile(wb, `Proposal_Honor_Ekskul_${proposalState.bulan || 'semua'}.xlsx`);
+  showToast('File Excel Pengajuan Honor berhasil diunduh.');
+}
+
+function tutupModalProposal() {
+  $('modalProposalHonor')?.classList.add('hidden');
+}
+
+function bindEventsOnce() {
+  if (proposalState.initialized) return;
+  proposalState.initialized = true;
+
+  $('btnTutupModalProposal')?.addEventListener('click', tutupModalProposal);
+  $('btnBatalProposal')?.addEventListener('click', tutupModalProposal);
+  $('modalProposalHonor')?.addEventListener('click', (e) => {
+    if (e.target === $('modalProposalHonor')) tutupModalProposal();
+  });
+
+  $('propHanyaDisetujui')?.addEventListener('change', bangunRekapProposal);
+
+  $('btnTerapkanTarifSemua')?.addEventListener('click', () => {
+    const tarif = Math.max(0, Number($('propTarifDefault').value) || 0);
+    for (const r of proposalState.rows) r.tarif = tarif;
+    renderTabelProposal();
+    simpanPengaturanProposal();
+    showToast(`Tarif ${formatRupiah(tarif)} diterapkan ke semua pelatih.`);
+  });
+
+  $('propTabelBody')?.addEventListener('input', (e) => {
+    const inp = e.target.closest('.prop-tarif-input');
+    if (!inp) return;
+    const idx = Number(inp.dataset.idx);
+    const row = proposalState.rows[idx];
+    if (!row) return;
+    row.tarif = Math.max(0, Number(inp.value) || 0);
+    const subEl = $(`propSub_${idx}`);
+    if (subEl) subEl.textContent = formatRupiah(row.jumlah_sesi * row.tarif);
+    hitungTotalProposal();
+  });
+
+  $('btnExportExcelHonor')?.addEventListener('click', eksporExcelHonor);
+
+  $('formProposalHonor')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!watermarkedBase64) return showToast('Pilih foto dokumentasi terlebih dahulu.');
-    if (!signaturePad.hasSignature) {
-      showToast('Mohon bubuhkan tanda tangan pembina terlebih dahulu.');
-      $('ttdCanvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    const btn = $('btnSimpanJurnal');
-    btn.disabled = true;
-    btn.textContent = 'Mengunggah foto berstempel ke Drive...';
-
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) throw new Error('Sesi login habis, silakan masuk ulang.');
-
-      const sel = $('inputEkskul');
-      const ekskulId = Number(sel.value);
-      const namaEkskul = sel.options[sel.selectedIndex].text;
-
-      const hasilDrive = await uploadFotoKeDrive(watermarkedBase64, namaEkskul, session.access_token);
-      btn.textContent = 'Menyimpan presensi & jurnal...';
-
-      const persenHadir = hitungLivePersentase();
-      const { data: jurnalBaru, error: errJurnal } = await supabase
-        .from('jurnal_kegiatan')
-        .insert([{
-          ekskul_id: ekskulId,
-          pelatih_id: ctx.user.id,
-          tanggal: $('inputTanggal').value,
-          jam_pelaksanaan: $('inputJam').value.trim(),
-          pertemuan_ke: Number($('inputPertemuanKe').value) || 1,
-          pesantren: $('inputPesantren').value,
-          jenjang: $('inputJenjang').value,
-          semester: $('inputSemester').value,
-          tahun_pelajaran: $('inputTahunPelajaran').value.trim(),
-          kompetensi_dasar: $('inputKD').value.trim() || null,
-          materi: $('inputMateri').value.trim(),
-          kegiatan: $('inputKegiatan').value.trim(),
-          catatan: $('inputCatatan').value.trim() || null,
-          foto_drive_id: hasilDrive.fileId,
-          foto_url: hasilDrive.imageUrl,
-          ttd_data: signaturePad.toDataURL(),
-          waktu_ambil: photoCaptureTimeISO || new Date().toISOString(),
-          lokasi_teks: gpsState.address,
-          latitude: gpsState.lat,
-          longitude: gpsState.lng,
-          persentase_hadir: persenHadir,
-          status_validasi: 'menunggu'
-        }])
-        .select('id')
-        .single();
-
-      if (errJurnal) throw errJurnal;
-
-      const rowsPresensi = [];
-      document.querySelectorAll('.presensi-item').forEach((item) => {
-        const siswaId = Number(item.dataset.siswaId);
-        const checked = item.querySelector(`input[name="status_${siswaId}"]:checked`);
-        if (checked) {
-          rowsPresensi.push({ jurnal_id: jurnalBaru.id, siswa_id: siswaId, status: checked.value });
-        }
-      });
-
-      if (rowsPresensi.length > 0) {
-        const { error: errP } = await supabase.from('presensi_siswa').insert(rowsPresensi);
-        if (errP) throw errP;
-      }
-
-      showToast('Jurnal, presensi & TTD berhasil disimpan!');
-      $('jurnalForm').reset();
-      $('inputTanggal').value = getTodayISO();
-      rawPhotoFile = null;
-      watermarkedBase64 = null;
-      photoCaptureTimeISO = null;
-      $('fotoPreviewWrap').classList.add('hidden');
-      $('fotoStatusText').textContent = 'Otomatis dikompres & diberi stempel lokasi + waktu WIB';
-      $('btnHadirSemua').classList.add('hidden');
-      $('livePersenBadge').classList.add('hidden');
-      $('daftarPresensiSiswa').innerHTML = '<p class="empty-state">Pilih cabang ekskul untuk sesi berikutnya.</p>';
-      signaturePad.clear();
-
-      await muatRiwayat();
-      ctx.onDataChanged();
-    } catch (err) {
-      alert('Gagal menyimpan: ' + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Simpan Jurnal, Presensi & Tanda Tangan';
-    }
+    cetakDokumenProposal();
   });
+}
 
-  // Delegasi tombol hapus, validasi & cetak 03.04 di daftar riwayat
-  $('daftarRiwayatJurnal').addEventListener('click', async (e) => {
-    const btnHapus = e.target.closest('.btn-hapus-jurnal');
-    if (btnHapus) {
-      const id = Number(btnHapus.dataset.id);
-      const namaEkskul = btnHapus.dataset.ekskul || 'ini';
-      if (!confirm(`Hapus permanen jurnal ${namaEkskul} beserta data presensi santrinya?`)) return;
+export function bukaModalProposalHonor({ riwayat, bulan, profile }) {
+  if (profile?.role !== 'admin') return;
+  if (!$('modalProposalHonor')) return;
 
-      btnHapus.disabled = true;
-      btnHapus.textContent = 'Menghapus...';
+  bindEventsOnce();
+  proposalState.riwayat = riwayat || [];
+  proposalState.bulan = bulan || '';
+  proposalState.profile = profile;
 
-      const { error } = await supabase.rpc('hapus_jurnal_kegiatan', { p_jurnal_id: id });
-      if (error) {
-        btnHapus.disabled = false;
-        btnHapus.textContent = '🗑️ Hapus';
-        return alert('Gagal menghapus jurnal: ' + error.message);
-      }
+  const settings = loadJSON(STORAGE_SETTINGS_KEY, {});
+  const periodeLabel = formatPeriodeBulan(proposalState.bulan);
+  const todayISO = getTodayISO();
 
-      showToast('Jurnal berhasil dihapus.');
-      await muatRiwayat();
-      ctx.onDataChanged?.();
-      return;
-    }
+  const [yNow, mNow] = (proposalState.bulan && /^\d{4}-\d{2}$/.test(proposalState.bulan)
+    ? proposalState.bulan
+    : todayISO.slice(0, 7)
+  ).split('-').map(Number);
 
-    const btnValid = e.target.closest('.btn-validasi');
-    if (btnValid) {
-      const { error } = await supabase
-        .from('jurnal_kegiatan')
-        .update({ status_validasi: btnValid.dataset.status })
-        .eq('id', Number(btnValid.dataset.id));
-      if (error) return alert(error.message);
-      showToast(`Jurnal ditandai ${btnValid.dataset.status}.`);
-      await muatRiwayat();
-      ctx.onDataChanged();
-      return;
-    }
+  $('propInfoPeriode').textContent = `Periode: ${periodeLabel} — Tarif per pelatih tersimpan otomatis untuk bulan berikutnya.`;
+  $('propNomorSurat').value = `001/BINPRES/${ROMAWI_BULAN[mNow - 1] || 'I'}/${yNow}`;
+  $('propTanggalSurat').value = todayISO;
+  $('propTujuan').value = settings.tujuan || 'Bagian Keuangan Pesantren Islam Internasional Al-Andalus';
+  $('propPerihal').value = `Pengajuan Honorarium Pelatih Ekstrakurikuler Bulan ${periodeLabel}`;
+  $('propTarifDefault').value = settings.tarifDefault ?? 100000;
 
-    const btnCetak04 = e.target.closest('.btn-cetak-0304');
-    if (btnCetak04) {
-      const target = cachedRiwayat.find((j) => j.id === Number(btnCetak04.dataset.id));
-      if (target) cetakForm0304(target, target.presensi_siswa || []);
-    }
-  });
+  $('propNamaPemohon').value = settings.namaPemohon || '';
+  $('propJabatanPemohon').value = settings.jabatanPemohon || 'Koordinator Ekstrakurikuler';
+  $('propNamaMengetahui').value = settings.namaMengetahui || '';
+  $('propJabatanMengetahui').value = settings.jabatanMengetahui || 'Kasi Bina Prestasi';
+  $('propNamaMenyetujui').value = settings.namaMenyetujui || '';
+  $('propJabatanMenyetujui').value = settings.jabatanMenyetujui || 'Bagian Keuangan';
 
-  // Cetak Form 03.06 (Jurnal Kegiatan)
-  $('btnCetakJurnal0306').addEventListener('click', () => {
-    const sel = $('filterEkskul');
-    const namaEkskul = sel.value ? sel.options[sel.selectedIndex].text : 'Semua Cabang Ekskul';
-    const sortedAsc = [...cachedRiwayat].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
-    cetakForm0306(sortedAsc, {
-      namaEkskul,
-      namaPembina: ctx.profile.role === 'pelatih' ? ctx.profile.nama_lengkap : null
-    });
-  });
-
-  // Ekspor Excel
-  $('btnExportExcel').addEventListener('click', () => {
-    if (cachedRiwayat.length === 0) return showToast('Tidak ada data untuk diekspor.');
-    const detailRows = cachedRiwayat.map((j) => {
-      const c = { Hadir: 0, Sakit: 0, Izin: 0, Alpa: 0 };
-      (j.presensi_siswa || []).forEach((p) => { if (c[p.status] !== undefined) c[p.status]++; });
-      return {
-        Tanggal: j.tanggal,
-        Pertemuan_Ke: j.pertemuan_ke ?? 1,
-        Ekstrakurikuler: j.ekskul?.nama_ekskul || '-',
-        Pembina: j.pelatih?.nama_lengkap || '-',
-        Kompetensi_Dasar: j.kompetensi_dasar || '',
-        Materi: j.materi,
-        Kegiatan: j.kegiatan || '',
-        Hadir: c.Hadir,
-        Sakit: c.Sakit,
-        Izin: c.Izin,
-        Alpa: c.Alpa,
-        Persen_Hadir: `${j.persentase_hadir ?? 0}%`,
-        Lokasi_GPS: j.lokasi_teks || '-',
-        Status: j.status_validasi,
-        Link_Foto: j.foto_url || ''
-      };
-    });
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cachedRekapPelatih), 'Rekap Pelatih');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows), 'Jurnal 03.06');
-    XLSX.writeFile(wb, `Rekap_Ekskul_${$('filterBulan').value || 'semua'}.xlsx`);
-  });
+  bangunRekapProposal();
+  $('modalProposalHonor').classList.remove('hidden');
 }
