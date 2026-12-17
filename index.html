@@ -507,6 +507,51 @@
 
           <!-- Panel Kelola Master Data (Khusus Admin) -->
           <div class="admin-only hidden">
+                        <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>Kelola Peserta &amp; Pindah Ekskul</h3>
+                  <p class="muted">Lihat anggota aktif per cabang ekskul, pindahkan ke cabang lain, keluarkan santri, atau proses kenaikan kelas massal.</p>
+                </div>
+                <div class="inline-actions">
+                  <span id="badgeJumlahPesertaEkskul" class="badge badge-disetujui">0 Santri</span>
+                  <button type="button" id="btnBukaNaikKelas" class="btn btn-soft btn-sm">🎓 Naik / Lulus Kelas</button>
+                  <button type="button" id="btnMuatPesertaEkskul" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-bottom:12px;">
+                <div class="form-group mb-0">
+                  <label for="filterKelolaEkskul">Cabang Ekstrakurikuler</label>
+                  <select id="filterKelolaEkskul">
+                    <option value="">-- Pilih Cabang Ekskul --</option>
+                  </select>
+                </div>
+                <div class="form-group mb-0">
+                  <label for="cariKelolaPeserta">Cari Peserta (Nama / Kelas / NIS)</label>
+                  <input type="search" id="cariKelolaPeserta" placeholder="Ketik nama santri atau kelas..." autocomplete="off" />
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>No</th>
+                      <th>Nama Santri</th>
+                      <th>Kelas</th>
+                      <th>NIS</th>
+                      <th>Tahun Ajaran</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabelKelolaPesertaBody">
+                    <tr><td colspan="6" class="empty-state">Pilih cabang ekskul untuk melihat daftar peserta.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="card">
               <div class="card-head">
                 <div>
@@ -1006,6 +1051,86 @@
           <div class="inline-actions" style="justify-content:flex-end; margin-top:6px;">
             <button type="button" id="btnBatalEditJadwal" class="btn btn-ghost">Batal</button>
             <button type="submit" id="btnSimpanEditJadwal" class="btn btn-primary">Simpan Perubahan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <!-- ==================== MODAL PINDAH EKSKUL (ADMIN) ==================== -->
+  <div id="modalPindahEkskul" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+    <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:460px; margin:0; padding:24px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">🔄 Pindah Cabang Ekskul</h3>
+            <p id="infoPindahPeserta" class="muted" style="margin:4px 0 0; font-size:0.86rem;">-</p>
+          </div>
+          <button type="button" id="btnTutupModalPindah" class="icon-btn" aria-label="Tutup">✕</button>
+        </div>
+
+        <form id="formPindahEkskul">
+          <input type="hidden" id="pindahSiswaId" />
+          <input type="hidden" id="pindahEkskulAsalId" />
+          <input type="hidden" id="pindahTahunAjaran" />
+
+          <div class="form-group">
+            <label for="pindahEkskulTujuan">Pindahkan ke Cabang Ekskul *</label>
+            <select id="pindahEkskulTujuan" required></select>
+          </div>
+          <p class="muted" style="font-size:0.82rem; margin:-4px 0 14px;">
+            Santri akan otomatis dikeluarkan dari cabang asal dan langsung masuk daftar presensi cabang tujuan. Riwayat presensi lama tetap tersimpan.
+          </p>
+
+          <div class="inline-actions" style="justify-content:flex-end;">
+            <button type="button" id="btnBatalPindahEkskul" class="btn btn-ghost">Batal</button>
+            <button type="submit" id="btnSimpanPindahEkskul" class="btn btn-primary">Pindahkan Sekarang</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL NAIK / LULUS KELAS MASSAL (ADMIN) ==================== -->
+  <div id="modalNaikKelas" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+    <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:480px; margin:0; padding:24px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">🎓 Kenaikan / Kelulusan Kelas Massal</h3>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Ubah nama kelas satu rombel sekaligus atau nonaktifkan kelas akhir yang lulus.</p>
+          </div>
+          <button type="button" id="btnTutupModalNaikKelas" class="icon-btn" aria-label="Tutup">✕</button>
+        </div>
+
+        <form id="formNaikKelas">
+          <div class="form-group">
+            <label for="naikKelasAsal">Pilih Kelas Asal *</label>
+            <select id="naikKelasAsal" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="naikKelasAksi">Tindakan *</label>
+            <select id="naikKelasAksi" required>
+              <option value="naik">Naikkan / Ubah ke Kelas Baru</option>
+              <option value="lulus">Luluskan &amp; Nonaktifkan Santri Kelas Ini</option>
+            </select>
+          </div>
+
+          <div id="wrapNaikKelasTujuan" class="form-group">
+            <label for="naikKelasTujuan">Nama Kelas Tujuan *</label>
+            <input type="text" id="naikKelasTujuan" placeholder="Contoh: VIII-A atau XI-A" required />
+            <p class="muted" style="font-size:0.8rem; margin:6px 0 0;">
+              Tips: Proses mulai dari kelas tertinggi terlebih dahulu (misal XII lulus → XI ke XII → X ke XI) agar tidak tercampur.
+            </p>
+          </div>
+
+          <div id="infoLulusKelas" class="hidden" style="background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:10px 12px; border-radius:8px; font-size:0.84rem; margin-bottom:14px;">
+            Seluruh santri aktif di kelas terpilih akan dinonaktifkan dari master data &amp; daftar presensi ekskul. Riwayat presensi lama tetap aman.
+          </div>
+
+          <div class="inline-actions" style="justify-content:flex-end;">
+            <button type="button" id="btnBatalNaikKelas" class="btn btn-ghost">Batal</button>
+            <button type="submit" id="btnSimpanNaikKelas" class="btn btn-primary">Proses Sekarang</button>
           </div>
         </form>
       </div>
