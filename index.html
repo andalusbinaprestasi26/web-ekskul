@@ -452,6 +452,14 @@
 
           <div id="rekapPelatihCard" class="card admin-only hidden">
             <div class="card-head">
+                        <div id="rekapPelatihCard" class="card admin-only hidden">
+            <div class="card-head">
+              <div>
+                <h2>Rekap Kehadiran Pelatih (Dasar Pengajuan Honor)</h2>
+                <p class="muted">Rekap otomatis berdasarkan periode &amp; filter yang dipilih.</p>
+              </div>
+              <button type="button" id="btnBukaProposalHonor" class="btn btn-primary btn-sm">📄 Buat Proposal Honor</button>
+            </div>
               <div>
                 <h2>Rekap Kehadiran Pelatih (Dasar Pengajuan Honor)</h2>
                 <p class="muted">Rekap otomatis berdasarkan periode &amp; filter yang dipilih.</p>
@@ -1141,6 +1149,110 @@
           <div class="inline-actions" style="justify-content:flex-end;">
             <button type="button" id="btnBatalNaikKelas" class="btn btn-ghost">Batal</button>
             <button type="submit" id="btnSimpanNaikKelas" class="btn btn-primary">Proses Sekarang</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <!-- ==================== MODAL PROPOSAL HONOR BULANAN (ADMIN) ==================== -->
+  <div id="modalProposalHonor" class="hidden admin-only" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+    <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+      <div class="card" style="width:100%; max-width:780px; margin:0; padding:24px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">📄 Proposal Pengajuan Honor Bulanan</h3>
+            <p id="propInfoPeriode" class="muted" style="margin:4px 0 0; font-size:0.86rem;">Otomatis menarik data sesi yang disetujui pada periode terpilih.</p>
+          </div>
+          <button type="button" id="btnTutupModalProposal" class="icon-btn" aria-label="Tutup">✕</button>
+        </div>
+
+        <form id="formProposalHonor">
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="propNomorSurat">Nomor Surat / Proposal</label>
+              <input type="text" id="propNomorSurat" placeholder="Contoh: 001/BINPRES/XII/2026" />
+            </div>
+            <div class="form-group">
+              <label for="propTanggalSurat">Tanggal Pengajuan *</label>
+              <input type="date" id="propTanggalSurat" required />
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="propTujuan">Ditujukan Kepada *</label>
+              <input type="text" id="propTujuan" placeholder="Bagian Keuangan Pesantren Islam Internasional Al-Andalus" required />
+            </div>
+            <div class="form-group">
+              <label for="propPerihal">Perihal *</label>
+              <input type="text" id="propPerihal" required />
+            </div>
+          </div>
+
+          <div class="card" style="background:#f8fafc; border:1px solid #e2e8f0; padding:14px; margin-bottom:14px;">
+            <div style="display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:10px; margin-bottom:10px;">
+              <div class="form-group mb-0" style="flex:1; min-width:190px;">
+                <label for="propTarifDefault">Tarif Standar per Pertemuan (Rp)</label>
+                <input type="number" id="propTarifDefault" min="0" step="5000" value="100000" />
+              </div>
+              <button type="button" id="btnTerapkanTarifSemua" class="btn btn-soft btn-sm">Terapkan ke Semua</button>
+              <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; cursor:pointer;">
+                <input type="checkbox" id="propHanyaDisetujui" checked style="width:auto;" />
+                Hanya hitung sesi Disetujui
+              </label>
+            </div>
+
+            <div class="table-wrap" style="max-height:240px; overflow:auto; background:#fff; border:1px solid #e2e8f0; border-radius:8px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>No</th>
+                    <th>Nama Pelatih</th>
+                    <th>Ekskul</th>
+                    <th>Sesi</th>
+                    <th style="min-width:130px;">Tarif / Sesi (Rp)</th>
+                    <th>Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody id="propTabelBody"></tbody>
+              </table>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:10px;">
+              <div id="propTerbilangText" class="muted" style="font-size:0.82rem; font-style:italic;">Terbilang: Nol Rupiah</div>
+              <div style="font-size:1rem; font-weight:800; color:#0f766e;">Total: <span id="propTotalDisplay">Rp 0</span></div>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="form-group">
+              <label for="propNamaPemohon">Pemohon (Nama)</label>
+              <input type="text" id="propNamaPemohon" placeholder="Nama Pemohon / Koordinator" />
+              <input type="text" id="propJabatanPemohon" placeholder="Koordinator Ekstrakurikuler" style="margin-top:6px; font-size:0.84rem;" />
+            </div>
+            <div class="form-group">
+              <label for="propNamaMengetahui">Mengetahui (Nama)</label>
+              <input type="text" id="propNamaMengetahui" placeholder="Nama Kasi / Kepala Sekolah" />
+              <input type="text" id="propJabatanMengetahui" placeholder="Kasi Bina Prestasi" style="margin-top:6px; font-size:0.84rem;" />
+            </div>
+            <div class="form-group">
+              <label for="propNamaMenyetujui">Menyetujui (Opsional)</label>
+              <input type="text" id="propNamaMenyetujui" placeholder="Nama Pimpinan / Keuangan" />
+              <input type="text" id="propJabatanMenyetujui" placeholder="Bagian Keuangan" style="margin-top:6px; font-size:0.84rem;" />
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:14px;">
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.86rem; cursor:pointer;">
+              <input type="checkbox" id="propSertakanLampiran" checked style="width:auto;" />
+              Sertakan Halaman Lampiran (Rincian tanggal pertemuan &amp; materi per pelatih)
+            </label>
+          </div>
+
+          <div class="inline-actions" style="justify-content:flex-end; flex-wrap:wrap;">
+            <button type="button" id="btnBatalProposal" class="btn btn-ghost">Tutup</button>
+            <button type="button" id="btnExportExcelHonor" class="btn btn-success">📥 Excel Honor</button>
+            <button type="submit" id="btnCetakProposalHonor" class="btn btn-primary">🖨️ Cetak / Simpan PDF Proposal</button>
           </div>
         </form>
       </div>
