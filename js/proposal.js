@@ -1,4 +1,4 @@
-import { $, escapeHtml, showToast, getTodayISO } from './config.js';
+import { supabase, $, escapeHtml, showToast, getTodayISO } from './config.js';
 
 const STORAGE_SETTINGS_KEY = 'binpres_proposal_settings_v1';
 const STORAGE_TARIF_KEY = 'binpres_proposal_tarif_v1';
@@ -14,7 +14,8 @@ let proposalState = {
   bulan: '',
   profile: null,
   rows: [],
-  initialized: false
+  initialized: false,
+  masterLoaded: false
 };
 
 function formatRupiah(angka) {
@@ -68,6 +69,31 @@ function saveJSON(key, val) {
   } catch { /* abaikan jika storage penuh */ }
 }
 
+function getRowKey(namaPelatih, namaEkskul) {
+  return `${(namaPelatih || '').trim()}__${(namaEkskul || '').trim()}`;
+}
+
+async function muatSaranMasterProposal() {
+  if (proposalState.masterLoaded) return;
+  try {
+    const [{ data: pelatih }, { data: ekskul }] = await Promise.all([
+      supabase.from('profiles').select('nama_lengkap').eq('role', 'pelatih').order('nama_lengkap'),
+      supabase.from('ekskul').select('nama_ekskul').eq('aktif', true).order('nama_ekskul')
+    ]);
+    if ($('propListPelatih') && pelatih) {
+      $('propListPelatih').innerHTML = pelatih
+        .map((p) => `<option value="${escapeHtml(p.nama_lengkap)}"></option>`)
+        .join('');
+    }
+    if ($('propListEkskul') && ekskul) {
+      $('propListEkskul').innerHTML = ekskul
+        .map((e) => `<option value="${escapeHtml(e.nama_ekskul)}"></option>`)
+        .join('');
+    }
+    proposalState.masterLoaded = true;
+  } catch { /* abaikan jika gagal */ }
+}
+
 function bangunRekapProposal() {
   const hanyaDisetujui = $('propHanyaDisetujui')?.checked !== false;
   const tarifDefault = Math.max(0, Number($('propTarifDefault')?.value) || 0);
@@ -78,13 +104,12 @@ function bangunRekapProposal() {
     if (hanyaDisetujui && j.status_validasi !== 'disetujui') continue;
     const namaPelatih = j.pelatih?.nama_lengkap || '-';
     const namaEkskul = j.ekskul?.nama_ekskul || '-';
-    const key = `${namaPelatih}__${namaEkskul}`;
+    const key = getRowKey(namaPelatih, namaEkskul);
 
     if (!map.has(key)) {
       const tarifTersimpan = savedTarifs[key];
       const tarif = Number.isFinite(Number(tarifTersimpan)) ? Number(tarifTersimpan) : tarifDefault;
       map.set(key, {
-        key,
         nama_pelatih: namaPelatih,
         nama_ekskul: namaEkskul,
         jumlah_sesi: 0,
@@ -109,10 +134,25 @@ function bangunRekapProposal() {
   renderTabelProposal();
 }
 
+function tambahBarisManual() {
+  const tarifDefault = Math.max(0, Number($('propTarifDefault')?.value) || 0);
+  proposalState.rows.push({
+    nama_pelatih: '',
+    nama_ekskul: '',
+    jumlah_sesi: 1,
+    tarif: tarifDefault,
+    sesi_list: []
+  });
+  renderTabelProposal();
+  const idxBaru = proposalState.rows.length - 1;
+  const inpNama = document.querySelector(`.prop-nama-input[data-idx="${idxBaru}"]`);
+  inpNama?.focus();
+}
+
 function hitungTotalProposal() {
   let grandTotal = 0;
   for (const r of proposalState.rows) {
-    grandTotal += r.jumlah_sesi * (Number(r.tarif) || 0);
+    grandTotal += (Number(r.jumlah_sesi) || 0) * (Number(r.tarif) || 0);
   }
   if ($('propTotalDisplay')) $('propTotalDisplay').textContent = formatRupiah(grandTotal);
   if ($('propTerbilangText')) $('propTerbilangText').textContent = `Terbilang: ${terbilangRupiah(grandTotal)}`;
@@ -124,31 +164,41 @@ function renderTabelProposal() {
   if (!tbody) return;
 
   if (proposalState.rows.length === 0) {
-    const pesan = $('propHanyaDisetujui')?.checked
-      ? 'Belum ada sesi berstatus "Disetujui" pada periode ini. Validasi jurnal terlebih dahulu atau hapus centang filter.'
-      : 'Tidak ada data jurnal pada periode ini.';
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">${pesan}</td></tr>`;
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada baris pelatih. Klik <strong>+ Tambah Pelatih Manual</strong> di atas untuk mengisi sendiri, atau tarik data dari jurnal.</td></tr>';
     hitungTotalProposal();
     return;
   }
 
   tbody.innerHTML = proposalState.rows.map((r, idx) => {
-    const subtotal = r.jumlah_sesi * (Number(r.tarif) || 0);
+    const subtotal = (Number(r.jumlah_sesi) || 0) * (Number(r.tarif) || 0);
     return `
       <tr>
-        <td>${idx + 1}</td>
-        <td><strong>${escapeHtml(r.nama_pelatih)}</strong></td>
-        <td>${escapeHtml(r.nama_ekskul)}</td>
-        <td style="text-align:center;"><strong>${r.jumlah_sesi}</strong></td>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td>
+          <input type="text" class="prop-nama-input" data-idx="${idx}" list="propListPelatih" value="${escapeHtml(r.nama_pelatih)}" placeholder="Ketik / pilih nama pelatih..." style="width:100%; padding:6px 8px;" />
+        </td>
+        <td>
+          <input type="text" class="prop-ekskul-input" data-idx="${idx}" list="propListEkskul" value="${escapeHtml(r.nama_ekskul)}" placeholder="Cabang ekskul..." style="width:100%; padding:6px 8px;" />
+        </td>
+        <td>
+          <input type="number" class="prop-sesi-input" data-idx="${idx}" min="0" step="1" value="${Number(r.jumlah_sesi) || 0}" style="width:68px; padding:6px 6px; text-align:center;" />
+        </td>
         <td>
           <input type="number" class="prop-tarif-input" data-idx="${idx}" min="0" step="5000" value="${Number(r.tarif) || 0}" style="width:120px; padding:6px 8px;" />
         </td>
         <td id="propSub_${idx}" style="font-weight:700; white-space:nowrap;">${formatRupiah(subtotal)}</td>
+        <td style="text-align:center;">
+          <button type="button" class="btn-hapus-baris-prop" data-idx="${idx}" title="Hapus baris" style="border:none; background:#fee2e2; color:#dc2626; width:24px; height:24px; border-radius:6px; cursor:pointer; font-weight:700;">✕</button>
+        </td>
       </tr>
     `;
   }).join('');
 
   hitungTotalProposal();
+}
+
+function getValidRows() {
+  return proposalState.rows.filter((r) => (r.nama_pelatih || '').trim() !== '');
 }
 
 function simpanPengaturanProposal() {
@@ -165,15 +215,17 @@ function simpanPengaturanProposal() {
   saveJSON(STORAGE_SETTINGS_KEY, settings);
 
   const savedTarifs = loadJSON(STORAGE_TARIF_KEY, {});
-  for (const r of proposalState.rows) {
-    savedTarifs[r.key] = Math.max(0, Number(r.tarif) || 0);
+  for (const r of getValidRows()) {
+    const key = getRowKey(r.nama_pelatih, r.nama_ekskul);
+    savedTarifs[key] = Math.max(0, Number(r.tarif) || 0);
   }
   saveJSON(STORAGE_TARIF_KEY, savedTarifs);
 }
 
 function cetakDokumenProposal() {
-  if (proposalState.rows.length === 0) {
-    return showToast('Belum ada data kehadiran pelatih untuk dicetak.');
+  const validRows = getValidRows();
+  if (validRows.length === 0) {
+    return showToast('Tambahkan minimal 1 baris nama pelatih terlebih dahulu.');
   }
 
   simpanPengaturanProposal();
@@ -192,38 +244,40 @@ function cetakDokumenProposal() {
   const namaMenyetujui = $('propNamaMenyetujui').value.trim();
   const jabatanMenyetujui = $('propJabatanMenyetujui').value.trim() || 'Bagian Keuangan';
 
-  const totalSesi = proposalState.rows.reduce((a, r) => a + r.jumlah_sesi, 0);
-  const grandTotal = hitungTotalProposal();
+  const totalSesi = validRows.reduce((a, r) => a + (Number(r.jumlah_sesi) || 0), 0);
+  const grandTotal = validRows.reduce((a, r) => a + ((Number(r.jumlah_sesi) || 0) * (Number(r.tarif) || 0)), 0);
   const terbilang = terbilangRupiah(grandTotal);
   const logoUrl = `${window.location.origin}/logo.png`;
 
-  const rowsHtml = proposalState.rows.map((r, i) => `
+  const rowsHtml = validRows.map((r, i) => `
     <tr>
       <td class="tc">${i + 1}</td>
-      <td>${escapeHtml(r.nama_pelatih)}</td>
-      <td>${escapeHtml(r.nama_ekskul)}</td>
-      <td class="tc">${r.jumlah_sesi}</td>
+      <td>${escapeHtml(r.nama_pelatih.trim())}</td>
+      <td>${escapeHtml((r.nama_ekskul || '-').trim() || '-')}</td>
+      <td class="tc">${Number(r.jumlah_sesi) || 0}</td>
       <td class="tr">${formatRupiah(r.tarif)}</td>
-      <td class="tr"><strong>${formatRupiah(r.jumlah_sesi * (Number(r.tarif) || 0))}</strong></td>
+      <td class="tr"><strong>${formatRupiah((Number(r.jumlah_sesi) || 0) * (Number(r.tarif) || 0))}</strong></td>
     </tr>
   `).join('');
 
-  let lampiranHtml = '';
+  const semuaSesi = [];
   if (sertakanLampiran) {
-    const semuaSesi = [];
-    for (const r of proposalState.rows) {
-      const sorted = [...r.sesi_list].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+    for (const r of validRows) {
+      const sorted = [...(r.sesi_list || [])].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
       for (const s of sorted) {
         semuaSesi.push({
           pelatih: r.nama_pelatih,
-          ekskul: r.nama_ekskul,
+          ekskul: r.nama_ekskul || '-',
           tanggal: s.tanggal,
           pertemuan: s.pertemuan_ke,
           materi: s.materi
         });
       }
     }
+  }
 
+  let lampiranHtml = '';
+  if (sertakanLampiran && semuaSesi.length > 0) {
     const lampRows = semuaSesi.map((s, idx) => `
       <tr>
         <td class="tc">${idx + 1}</td>
@@ -372,7 +426,7 @@ function cetakDokumenProposal() {
       <td style="text-align:right; white-space:nowrap;">Bogor, ${escapeHtml(tanggalSurat)}</td>
     </tr>
     <tr>
-      <td>Lampiran</td><td>:</td><td colspan="2">${sertakanLampiran ? '1 (Satu) Berkas Rincian Pertemuan' : '-'}</td>
+      <td>Lampiran</td><td>:</td><td colspan="2">${semuaSesi.length > 0 ? '1 (Satu) Berkas Rincian Pertemuan' : '-'}</td>
     </tr>
     <tr>
       <td>Perihal</td><td>:</td><td colspan="2"><strong>${escapeHtml(perihal)}</strong></td>
@@ -387,7 +441,7 @@ function cetakDokumenProposal() {
 
   <p><em>Assalamu'alaikum warahmatullahi wabarakatuh.</em></p>
   <p>
-    Puji syukur kehadirat Allah Subhanahu wa Ta'ala atas segala nikmat dan karunia-Nya. Sehubungan dengan telah terlaksananya kegiatan ekstrakurikuler santri Pesantren Islam Internasional Al-Andalus pada periode bulan <strong>${escapeHtml(periodeLabel)}</strong>, bersama ini kami mengajukan permohonan pencairan honorarium pelatih/pembina ekstrakurikuler berdasarkan rekapitulasi jurnal dan presensi yang telah diverifikasi, dengan rincian sebagai berikut:
+    Puji syukur kehadirat Allah Subhanahu wa Ta'ala atas segala nikmat dan karunia-Nya. Sehubungan dengan telah terlaksananya kegiatan ekstrakurikuler santri Pesantren Islam Internasional Al-Andalus pada periode bulan <strong>${escapeHtml(periodeLabel)}</strong>, bersama ini kami mengajukan permohonan pencairan honorarium pelatih/pembina ekstrakurikuler dengan rincian sebagai berikut:
   </p>
 
   <table class="data-table">
@@ -455,8 +509,9 @@ function cetakDokumenProposal() {
 }
 
 function eksporExcelHonor() {
-  if (proposalState.rows.length === 0) {
-    return showToast('Tidak ada data honor untuk diekspor.');
+  const validRows = getValidRows();
+  if (validRows.length === 0) {
+    return showToast('Tambahkan minimal 1 baris pelatih untuk diekspor.');
   }
   simpanPengaturanProposal();
 
@@ -464,16 +519,18 @@ function eksporExcelHonor() {
   let totalSesi = 0;
   let grandTotal = 0;
 
-  const sheetData = proposalState.rows.map((r, i) => {
-    const subtotal = r.jumlah_sesi * (Number(r.tarif) || 0);
-    totalSesi += r.jumlah_sesi;
+  const sheetData = validRows.map((r, i) => {
+    const sesi = Number(r.jumlah_sesi) || 0;
+    const tarif = Number(r.tarif) || 0;
+    const subtotal = sesi * tarif;
+    totalSesi += sesi;
     grandTotal += subtotal;
     return {
       No: i + 1,
-      Nama_Pelatih: r.nama_pelatih,
-      Cabang_Ekskul: r.nama_ekskul,
-      Jumlah_Sesi: r.jumlah_sesi,
-      Tarif_Per_Sesi: Number(r.tarif) || 0,
+      Nama_Pelatih: r.nama_pelatih.trim(),
+      Cabang_Ekskul: (r.nama_ekskul || '-').trim() || '-',
+      Jumlah_Sesi: sesi,
+      Nominal_Per_Sesi: tarif,
       Subtotal_Rp: subtotal
     };
   });
@@ -483,7 +540,7 @@ function eksporExcelHonor() {
     Nama_Pelatih: 'TOTAL PENGAJUAN',
     Cabang_Ekskul: periodeLabel,
     Jumlah_Sesi: totalSesi,
-    Tarif_Per_Sesi: '',
+    Nominal_Per_Sesi: '',
     Subtotal_Rp: grandTotal
   });
 
@@ -506,27 +563,73 @@ function bindEventsOnce() {
   $('modalProposalHonor')?.addEventListener('click', (e) => {
     if (e.target === $('modalProposalHonor')) tutupModalProposal();
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('modalProposalHonor')?.classList.contains('hidden')) {
+      tutupModalProposal();
+    }
+  });
 
   $('propHanyaDisetujui')?.addEventListener('change', bangunRekapProposal);
+  $('btnTarikUlangJurnal')?.addEventListener('click', () => {
+    bangunRekapProposal();
+    showToast('Data ditarik ulang dari jurnal periode terpilih.');
+  });
+  $('btnTambahBarisManual')?.addEventListener('click', tambahBarisManual);
+  $('btnKosongkanProposal')?.addEventListener('click', () => {
+    if (proposalState.rows.length > 0 && !confirm('Kosongkan seluruh baris tabel untuk mulai isi manual dari awal?')) return;
+    proposalState.rows = [];
+    renderTabelProposal();
+  });
 
   $('btnTerapkanTarifSemua')?.addEventListener('click', () => {
     const tarif = Math.max(0, Number($('propTarifDefault').value) || 0);
     for (const r of proposalState.rows) r.tarif = tarif;
     renderTabelProposal();
     simpanPengaturanProposal();
-    showToast(`Tarif ${formatRupiah(tarif)} diterapkan ke semua pelatih.`);
+    showToast(`Nominal ${formatRupiah(tarif)} diterapkan ke semua baris.`);
   });
 
   $('propTabelBody')?.addEventListener('input', (e) => {
-    const inp = e.target.closest('.prop-tarif-input');
-    if (!inp) return;
-    const idx = Number(inp.dataset.idx);
+    const el = e.target;
+    const idx = Number(el.dataset.idx);
     const row = proposalState.rows[idx];
     if (!row) return;
-    row.tarif = Math.max(0, Number(inp.value) || 0);
+
+    if (el.classList.contains('prop-nama-input')) {
+      row.nama_pelatih = el.value;
+      const savedTarifs = loadJSON(STORAGE_TARIF_KEY, {});
+      const key = getRowKey(row.nama_pelatih, row.nama_ekskul);
+      if (savedTarifs[key] !== undefined) {
+        row.tarif = Number(savedTarifs[key]) || 0;
+        const tarifInp = document.querySelector(`.prop-tarif-input[data-idx="${idx}"]`);
+        if (tarifInp) tarifInp.value = row.tarif;
+      }
+    } else if (el.classList.contains('prop-ekskul-input')) {
+      row.nama_ekskul = el.value;
+      const savedTarifs = loadJSON(STORAGE_TARIF_KEY, {});
+      const key = getRowKey(row.nama_pelatih, row.nama_ekskul);
+      if (savedTarifs[key] !== undefined) {
+        row.tarif = Number(savedTarifs[key]) || 0;
+        const tarifInp = document.querySelector(`.prop-tarif-input[data-idx="${idx}"]`);
+        if (tarifInp) tarifInp.value = row.tarif;
+      }
+    } else if (el.classList.contains('prop-sesi-input')) {
+      row.jumlah_sesi = Math.max(0, Number(el.value) || 0);
+    } else if (el.classList.contains('prop-tarif-input')) {
+      row.tarif = Math.max(0, Number(el.value) || 0);
+    }
+
     const subEl = $(`propSub_${idx}`);
-    if (subEl) subEl.textContent = formatRupiah(row.jumlah_sesi * row.tarif);
+    if (subEl) subEl.textContent = formatRupiah((Number(row.jumlah_sesi) || 0) * (Number(row.tarif) || 0));
     hitungTotalProposal();
+  });
+
+  $('propTabelBody')?.addEventListener('click', (e) => {
+    const btnHapus = e.target.closest('.btn-hapus-baris-prop');
+    if (!btnHapus) return;
+    const idx = Number(btnHapus.dataset.idx);
+    proposalState.rows.splice(idx, 1);
+    renderTabelProposal();
   });
 
   $('btnExportExcelHonor')?.addEventListener('click', eksporExcelHonor);
@@ -537,11 +640,16 @@ function bindEventsOnce() {
   });
 }
 
+// Ikat tombol tutup sejak awal agar modal selalu bisa ditutup dalam kondisi apa pun
+bindEventsOnce();
+
 export function bukaModalProposalHonor({ riwayat, bulan, profile }) {
   if (profile?.role !== 'admin') return;
   if (!$('modalProposalHonor')) return;
 
   bindEventsOnce();
+  muatSaranMasterProposal();
+
   proposalState.riwayat = riwayat || [];
   proposalState.bulan = bulan || '';
   proposalState.profile = profile;
@@ -555,7 +663,7 @@ export function bukaModalProposalHonor({ riwayat, bulan, profile }) {
     : todayISO.slice(0, 7)
   ).split('-').map(Number);
 
-  $('propInfoPeriode').textContent = `Periode: ${periodeLabel} — Tarif per pelatih tersimpan otomatis untuk bulan berikutnya.`;
+  $('propInfoPeriode').textContent = `Periode: ${periodeLabel} — Bisa tarik otomatis dari jurnal atau tambah/ubah manual per pelatih.`;
   $('propNomorSurat').value = `001/BINPRES/${ROMAWI_BULAN[mNow - 1] || 'I'}/${yNow}`;
   $('propTanggalSurat').value = todayISO;
   $('propTujuan').value = settings.tujuan || 'Bagian Keuangan Pesantren Islam Internasional Al-Andalus';
@@ -570,5 +678,8 @@ export function bukaModalProposalHonor({ riwayat, bulan, profile }) {
   $('propJabatanMenyetujui').value = settings.jabatanMenyetujui || 'Bagian Keuangan';
 
   bangunRekapProposal();
+  if (proposalState.rows.length === 0) {
+    tambahBarisManual();
+  }
   $('modalProposalHonor').classList.remove('hidden');
 }
