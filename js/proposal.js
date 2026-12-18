@@ -668,7 +668,7 @@ export function bukaModalProposalHonor({ riwayat, bulan, profile }) {
   $('propTanggalSurat').value = todayISO;
   $('propTujuan').value = settings.tujuan || 'Bagian Keuangan Pesantren Islam Internasional Al-Andalus';
   $('propPerihal').value = `Pengajuan Honorarium Pelatih Ekstrakurikuler Bulan ${periodeLabel}`;
-  $('propTarifDefault').value = settings.tarifDefault ?? 100000;
+  $('propTarifDefault').value = settings.tarifDefault ?? 50000;
 
   $('propNamaPemohon').value = settings.namaPemohon || '';
   $('propJabatanPemohon').value = settings.jabatanPemohon || 'Koordinator Ekstrakurikuler';
