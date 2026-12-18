@@ -1155,18 +1155,21 @@
     </div>
   </div>
   <!-- ==================== MODAL PROPOSAL HONOR BULANAN (ADMIN) ==================== -->
-  <div id="modalProposalHonor" class="hidden admin-only" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
+  <div id="modalProposalHonor" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
     <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
-      <div class="card" style="width:100%; max-width:780px; margin:0; padding:24px;">
+      <div class="card" style="width:100%; max-width:860px; margin:0; padding:24px;">
         <div class="card-head" style="margin-bottom:14px;">
           <div>
             <h3 style="margin:0;">📄 Proposal Pengajuan Honor Bulanan</h3>
-            <p id="propInfoPeriode" class="muted" style="margin:4px 0 0; font-size:0.86rem;">Otomatis menarik data sesi yang disetujui pada periode terpilih.</p>
+            <p id="propInfoPeriode" class="muted" style="margin:4px 0 0; font-size:0.86rem;">Bisa tarik otomatis dari jurnal atau tambah/ubah nominal pelatih secara manual.</p>
           </div>
           <button type="button" id="btnTutupModalProposal" class="icon-btn" aria-label="Tutup">✕</button>
         </div>
 
         <form id="formProposalHonor">
+          <datalist id="propListPelatih"></datalist>
+          <datalist id="propListEkskul"></datalist>
+
           <div class="grid-2">
             <div class="form-group">
               <label for="propNomorSurat">Nomor Surat / Proposal</label>
@@ -1191,34 +1194,47 @@
 
           <div class="card" style="background:#f8fafc; border:1px solid #e2e8f0; padding:14px; margin-bottom:14px;">
             <div style="display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:10px; margin-bottom:10px;">
-              <div class="form-group mb-0" style="flex:1; min-width:190px;">
-                <label for="propTarifDefault">Tarif Standar per Pertemuan (Rp)</label>
+              <div class="form-group mb-0" style="flex:1; min-width:170px;">
+                <label for="propTarifDefault">Tarif Default Baris Baru (Rp)</label>
                 <input type="number" id="propTarifDefault" min="0" step="5000" value="100000" />
               </div>
-              <button type="button" id="btnTerapkanTarifSemua" class="btn btn-soft btn-sm">Terapkan ke Semua</button>
-              <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; cursor:pointer;">
-                <input type="checkbox" id="propHanyaDisetujui" checked style="width:auto;" />
-                Hanya hitung sesi Disetujui
-              </label>
+              <div class="inline-actions" style="flex-wrap:wrap; gap:6px;">
+                <button type="button" id="btnTambahBarisManual" class="btn btn-primary btn-sm">+ Tambah Pelatih Manual</button>
+                <button type="button" id="btnTerapkanTarifSemua" class="btn btn-soft btn-sm">Samakan Tarif</button>
+                <button type="button" id="btnKosongkanProposal" class="btn btn-soft btn-sm">Bersihkan Tabel</button>
+              </div>
             </div>
 
-            <div class="table-wrap" style="max-height:240px; overflow:auto; background:#fff; border:1px solid #e2e8f0; border-radius:8px;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+              <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.84rem; font-weight:600; cursor:pointer;">
+                <input type="checkbox" id="propHanyaDisetujui" checked style="width:auto;" />
+                Hanya tarik sesi Disetujui dari jurnal
+              </label>
+              <button type="button" id="btnTarikUlangJurnal" class="btn btn-soft btn-sm">🔄 Tarik Ulang dari Jurnal</button>
+            </div>
+
+            <div class="table-wrap" style="max-height:260px; overflow:auto; background:#fff; border:1px solid #e2e8f0; border-radius:8px;">
               <table>
                 <thead>
                   <tr>
-                    <th>No</th>
-                    <th>Nama Pelatih</th>
-                    <th>Ekskul</th>
-                    <th>Sesi</th>
-                    <th style="min-width:130px;">Tarif / Sesi (Rp)</th>
-                    <th>Subtotal</th>
+                    <th style="width:36px;">No</th>
+                    <th style="min-width:190px;">Nama Pelatih</th>
+                    <th style="min-width:140px;">Ekskul</th>
+                    <th style="width:76px;">Sesi</th>
+                    <th style="width:130px;">Nominal / Sesi (Rp)</th>
+                    <th style="min-width:115px;">Subtotal</th>
+                    <th style="width:42px;"></th>
                   </tr>
                 </thead>
                 <tbody id="propTabelBody"></tbody>
               </table>
             </div>
 
-            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:10px;">
+            <p class="muted" style="font-size:0.78rem; margin:8px 0 6px;">
+              Tips: Jika pelatih menerima honor tetap bulanan, isi <strong>Sesi = 1</strong> lalu masukkan nominal totalnya di kolom <strong>Nominal / Sesi</strong>. Nominal tiap pelatih otomatis diingat untuk bulan berikutnya.
+            </p>
+
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
               <div id="propTerbilangText" class="muted" style="font-size:0.82rem; font-style:italic;">Terbilang: Nol Rupiah</div>
               <div style="font-size:1rem; font-weight:800; color:#0f766e;">Total: <span id="propTotalDisplay">Rp 0</span></div>
             </div>
@@ -1245,7 +1261,7 @@
           <div class="form-group" style="margin-bottom:14px;">
             <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.86rem; cursor:pointer;">
               <input type="checkbox" id="propSertakanLampiran" checked style="width:auto;" />
-              Sertakan Halaman Lampiran (Rincian tanggal pertemuan &amp; materi per pelatih)
+              Sertakan Halaman Lampiran (Rincian tanggal pertemuan dari jurnal, jika ada)
             </label>
           </div>
 
