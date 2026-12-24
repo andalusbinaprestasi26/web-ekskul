@@ -740,23 +740,53 @@
 
         <!-- ==================== VIEW 5: PENDAFTARAN & ANGKET MINAT (ADMIN) ==================== -->
         <section id="viewPendaftaran" class="view-section hidden admin-only">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>Pendaftaran &amp; Angket Minat Santri</h2>
-                <p class="muted">Menyetujui pendaftar otomatis memasukkan santri ke master data &amp; daftar presensi ekskul pilihannya.</p>
+                      <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span>Daftar Pendaftar Santri</span>
+                    <span id="ringkasanPendaftar" class="badge badge-disetujui">0 Pendaftar</span>
+                  </h2>
+                  <p class="muted">Khusus Admin — lihat list ringkas pendaftar, saring per ekskul, ekspor Excel, atau buka mode kartu untuk cek tanda tangan.</p>
+                </div>
+                <div class="inline-actions" style="flex-wrap:wrap;">
+                  <button type="button" id="btnModeListDaftar" class="btn btn-primary btn-sm">📋 List Ringkas</button>
+                  <button type="button" id="btnModeKartuDaftar" class="btn btn-soft btn-sm">🗂️ Mode Kartu</button>
+                  <button type="button" id="btnExportPendaftarExcel" class="btn btn-success btn-sm">📥 Excel</button>
+                  <button type="button" id="btnSetujuiSemuaDaftar" class="btn btn-success btn-sm hidden">✓ Setujui Semua</button>
+                  <button type="button" id="btnMuatPendaftaran" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
+                </div>
               </div>
-              <div class="inline-actions">
-                <select id="filterStatusDaftar" style="width:auto;">
-                  <option value="">Semua Status</option>
-                  <option value="menunggu" selected>Menunggu Persetujuan</option>
-                  <option value="disetujui">Disetujui</option>
-                  <option value="ditolak">Ditolak</option>
-                </select>
-                <button id="btnMuatPendaftaran" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
-                <button type="button" id="btnSetujuiSemuaDaftar" class="btn btn-success btn-sm hidden">✓ Setujui Semua</button>
+
+              <div class="grid-3" style="margin-bottom:12px;">
+                <div class="form-group mb-0">
+                  <label for="filterStatusDaftar">Status Pendaftaran</label>
+                  <select id="filterStatusDaftar">
+                    <option value="">Semua Status</option>
+                    <option value="menunggu" selected>Menunggu Persetujuan</option>
+                    <option value="disetujui">Disetujui</option>
+                    <option value="ditolak">Ditolak</option>
+                  </select>
+                </div>
+                <div class="form-group mb-0">
+                  <label for="filterEkskulDaftar">Filter Cabang Ekskul</label>
+                  <select id="filterEkskulDaftar">
+                    <option value="">Semua Ekskul</option>
+                  </select>
+                </div>
+                <div class="form-group mb-0">
+                  <label for="cariPendaftar">Cari Nama / Kelas / NIS</label>
+                  <input type="search" id="cariPendaftar" placeholder="Ketik nama santri atau kelas..." autocomplete="off" />
+                </div>
+              </div>
+
+              <div id="rekapEkskulPendaftar" class="meta-chips" style="margin-bottom:12px;"></div>
+
+              <div id="daftarPendaftaranList" class="stack-gap">
+                <p class="empty-state">Memuat data pendaftaran...</p>
               </div>
             </div>
+
 
             <div id="daftarPendaftaranList" class="riwayat-grid">
               <p class="empty-state">Memuat data pendaftaran...</p>
