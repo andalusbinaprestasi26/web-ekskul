@@ -8,7 +8,7 @@ let cachedAdminPelatih = [];
 let cachedAdminEkskul = [];
 let cachedAdminSiswa = [];
 let cachedPesertaEkskul = [];
-let modeTampilDaftar = 'list'; // 'list' (ringkas) atau 'kartu' (lengkap + TTD)
+let modeTampilDaftar = 'list'; // 'list' (ringkas per santri) atau 'kartu' (per formulir + TTD)
 
 function bukaModalEditJadwal(item) {
   if (!$('modalEditJadwal') || !item) return;
@@ -486,6 +486,10 @@ export async function muatAkunPelatihAdmin() {
   }
 }
 
+function normTeks(str) {
+  return (str || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 function getFilteredPendaftaran() {
   const ekskulId = $('filterEkskulDaftar')?.value || '';
   const q = ($('cariPendaftar')?.value || '').trim().toLowerCase();
@@ -496,14 +500,107 @@ function getFilteredPendaftaran() {
       if (!ids.includes(String(ekskulId))) return false;
     }
     if (q) {
+      const labelJenis = p.jenis_form === 'angket_minat' ? 'angket minat' : 'pendaftaran program';
       const gabung = [
-        p.nama_lengkap, p.kelas, p.nis, p.nama_ortu,
+        p.nama_lengkap, p.kelas, p.nis, p.nama_ortu, labelJenis,
         p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul
       ].join(' ').toLowerCase();
       if (!gabung.includes(q)) return false;
     }
     return true;
   });
+}
+
+function kelompokkanPendaftarPerSantri(list) {
+  const map = new Map();
+
+  for (const p of list) {
+    const key = `${normTeks(p.nama_lengkap)}__${normTeks(p.kelas)}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        nama_lengkap: (p.nama_lengkap || '').trim(),
+        kelas: (p.kelas || '').trim(),
+        nis: (p.nis || '').trim(),
+        nama_ortu: (p.nama_ortu || '').trim(),
+        latest_created_at: p.created_at,
+        items: [],
+        angketItems: [],
+        pendaftaranItems: [],
+        ekskulDaftar: [],
+        ekskulAngket: [],
+        ekskulGabung: []
+      });
+    }
+
+    const g = map.get(key);
+    g.items.push(p);
+    if (!g.nis && p.nis) g.nis = p.nis.trim();
+    if (!g.nama_ortu && p.nama_ortu) g.nama_ortu = p.nama_ortu.trim();
+    if (p.created_at && (!g.latest_created_at || p.created_at > g.latest_created_at)) {
+      g.latest_created_at = p.created_at;
+    }
+
+    const pilihan = [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul].filter(Boolean);
+    if (p.jenis_form === 'angket_minat') {
+      g.angketItems.push(p);
+      for (const nm of pilihan) {
+        if (!g.ekskulAngket.includes(nm)) g.ekskulAngket.push(nm);
+      }
+    } else {
+      g.pendaftaranItems.push(p);
+      for (const nm of pilihan) {
+        if (!g.ekskulDaftar.includes(nm)) g.ekskulDaftar.push(nm);
+      }
+    }
+  }
+
+  return Array.from(map.values())
+    .map((g) => {
+      const gabung = [];
+      for (const nm of [...g.ekskulDaftar, ...g.ekskulAngket]) {
+        if (!gabung.includes(nm)) gabung.push(nm);
+      }
+      g.ekskulGabung = gabung;
+
+      const hasAngket = g.angketItems.length > 0;
+      const hasDaftar = g.pendaftaranItems.length > 0;
+      g.hasAngket = hasAngket;
+      g.hasDaftar = hasDaftar;
+
+      if (hasDaftar && hasAngket) {
+        g.keteranganText = 'Pendaftaran + Angket Minat';
+      } else if (hasDaftar) {
+        g.keteranganText = 'Pendaftaran Program';
+      } else {
+        g.keteranganText = 'Angket Minat';
+      }
+
+      const pendingItems = g.items.filter((x) => x.status === 'menunggu');
+      const approvedItems = g.items.filter((x) => x.status === 'disetujui');
+      g.pendingIds = pendingItems.map((x) => x.id);
+
+      if (pendingItems.length > 0) {
+        g.statusUtama = 'menunggu';
+        g.statusCatatan = approvedItems.length > 0 ? 'sebagian disetujui' : '';
+      } else if (approvedItems.length > 0) {
+        g.statusUtama = 'disetujui';
+        g.statusCatatan = '';
+      } else {
+        g.statusUtama = 'ditolak';
+        g.statusCatatan = '';
+      }
+
+      const setDaftar = [...g.ekskulDaftar].sort().join('|');
+      const setAngket = [...g.ekskulAngket].sort().join('|');
+      g.pilihanBerbeda = hasDaftar && hasAngket && setDaftar !== setAngket;
+
+      return g;
+    })
+    .sort((a, b) =>
+      a.kelas.localeCompare(b.kelas, 'id', { numeric: true }) ||
+      a.nama_lengkap.localeCompare(b.nama_lengkap, 'id')
+    );
 }
 
 function updateTombolModeDaftar() {
@@ -528,12 +625,13 @@ function renderPendaftaran() {
   if (!container) return;
 
   const list = getFilteredPendaftaran();
+  const grouped = kelompokkanPendaftarPerSantri(list);
   const jumlahMenunggu = list.filter((p) => p.status === 'menunggu').length;
 
   if (badgeRingkasan) {
-    badgeRingkasan.textContent = list.length !== cachedPendaftaran.length
-      ? `${list.length} / ${cachedPendaftaran.length} Pendaftar`
-      : `${list.length} Pendaftar`;
+    badgeRingkasan.textContent = grouped.length !== list.length
+      ? `${grouped.length} Santri (${list.length} formulir)`
+      : `${grouped.length} Santri`;
   }
 
   if (btnApproveAll) {
@@ -545,12 +643,13 @@ function renderPendaftaran() {
     }
   }
 
+  // Ringkasan jumlah santri unik per cabang ekskul (tanpa double hitung)
   if (rekapWrap) {
     const hitungEkskul = new Map();
-    for (const p of list) {
-      [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul]
-        .filter(Boolean)
-        .forEach((nama) => hitungEkskul.set(nama, (hitungEkskul.get(nama) || 0) + 1));
+    for (const g of grouped) {
+      for (const nama of g.ekskulGabung) {
+        hitungEkskul.set(nama, (hitungEkskul.get(nama) || 0) + 1);
+      }
     }
     const entries = Array.from(hitungEkskul.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'));
     rekapWrap.innerHTML = entries.length > 0
@@ -564,31 +663,59 @@ function renderPendaftaran() {
   }
 
   if (modeTampilDaftar === 'list') {
-    const sorted = [...list].sort((a, b) =>
-      (a.kelas || '').localeCompare(b.kelas || '', 'id', { numeric: true }) ||
-      (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '', 'id')
-    );
+    const rowsHtml = grouped.map((g, idx) => {
+      const badgeKeterangan = [];
+      if (g.hasDaftar) {
+        const extra = g.pendaftaranItems.length > 1 ? ` (${g.pendaftaranItems.length}x)` : '';
+        badgeKeterangan.push(
+          `<span style="display:inline-block; background:#dcfce7; color:#166534; border:1px solid #bbf7d0; border-radius:999px; padding:2px 8px; font-size:0.75rem; font-weight:600; white-space:nowrap;">📋 Pendaftaran${extra}</span>`
+        );
+      }
+      if (g.hasAngket) {
+        const extra = g.angketItems.length > 1 ? ` (${g.angketItems.length}x)` : '';
+        badgeKeterangan.push(
+          `<span style="display:inline-block; background:#e0f2fe; color:#075985; border:1px solid #bae6fd; border-radius:999px; padding:2px 8px; font-size:0.75rem; font-weight:600; white-space:nowrap;">📝 Angket Minat${extra}</span>`
+        );
+      }
 
-    const rowsHtml = sorted.map((p, idx) => {
-      const pilihan = [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul].filter(Boolean);
-      const pilihanText = pilihan.length > 0 ? pilihan.map((x) => escapeHtml(x)).join(', ') : '-';
+      let pilihanHtml = g.ekskulGabung.length > 0
+        ? g.ekskulGabung.map((x) => escapeHtml(x)).join(', ')
+        : '-';
+      if (g.pilihanBerbeda) {
+        pilihanHtml = `
+          <div><strong>Daftar:</strong> ${g.ekskulDaftar.map((x) => escapeHtml(x)).join(', ') || '-'}</div>
+          <div class="muted" style="font-size:0.78rem;"><strong>Angket:</strong> ${g.ekskulAngket.map((x) => escapeHtml(x)).join(', ') || '-'}</div>
+        `;
+      }
+
+      const idDaftarCetak = g.pendaftaranItems[0]?.id;
+      const idAngketCetak = g.angketItems[0]?.id;
+      const pendingIdsStr = g.pendingIds.join(',');
+
       return `
         <tr>
           <td>${idx + 1}</td>
           <td>
-            <strong>${escapeHtml(p.nama_lengkap)}</strong>
-            ${p.nis ? `<div class="muted" style="font-size:0.78rem;">NIS: ${escapeHtml(p.nis)}</div>` : ''}
+            <strong>${escapeHtml(g.nama_lengkap)}</strong>
+            ${g.nis ? `<div class="muted" style="font-size:0.78rem;">NIS: ${escapeHtml(g.nis)}</div>` : ''}
           </td>
-          <td style="white-space:nowrap;">${escapeHtml(p.kelas || '-')}</td>
-          <td>${pilihanText}</td>
-          <td><span class="badge badge-${escapeHtml(p.status)}">${escapeHtml(p.status)}</span></td>
-          <td style="white-space:nowrap;">${escapeHtml(formatTanggalSingkatID(p.created_at))}</td>
+          <td style="white-space:nowrap;">${escapeHtml(g.kelas || '-')}</td>
+          <td>${pilihanHtml}</td>
+          <td>
+            <div style="display:flex; flex-wrap:wrap; gap:4px;">${badgeKeterangan.join('')}</div>
+          </td>
+          <td>
+            <span class="badge badge-${escapeHtml(g.statusUtama)}">${escapeHtml(g.statusUtama)}</span>
+            ${g.statusCatatan ? `<div class="muted" style="font-size:0.74rem; margin-top:2px;">(${escapeHtml(g.statusCatatan)})</div>` : ''}
+          </td>
+          <td style="white-space:nowrap;">${escapeHtml(formatTanggalSingkatID(g.latest_created_at))}</td>
           <td>
             <div class="inline-actions" style="flex-wrap:nowrap;">
-              <button type="button" class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${p.id}" title="Cetak PDF">🖨️</button>
-              ${p.status === 'menunggu' ? `
-                <button type="button" class="btn btn-success btn-sm btn-approve-daftar" data-id="${p.id}" title="Setujui & Daftarkan">✓</button>
-                <button type="button" class="btn btn-danger btn-sm btn-reject-daftar" data-id="${p.id}" title="Tolak">✕</button>
+              ${idDaftarCetak ? `<button type="button" class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${idDaftarCetak}" title="Cetak Form Pendaftaran (03.03)">🖨️ 03.03</button>` : ''}
+              ${idAngketCetak ? `<button type="button" class="btn btn-soft btn-sm btn-cetak-daftar" data-id="${idAngketCetak}" title="Cetak Angket Minat (03.01)">🖨️ 03.01</button>` : ''}
+              ${g.pendingIds.length > 0 ? `
+                <button type="button" class="btn btn-success btn-sm btn-approve-group" data-ids="${pendingIdsStr}" data-nama="${escapeHtml(g.nama_lengkap)}" title="Setujui & Daftarkan">✓</button>
+                <button type="button" class="btn btn-danger btn-sm btn-reject-group" data-ids="${pendingIdsStr}" data-nama="${escapeHtml(g.nama_lengkap)}" title="Tolak">✕</button>
               ` : ''}
             </div>
           </td>
@@ -605,9 +732,10 @@ function renderPendaftaran() {
               <th>Nama Santri</th>
               <th>Kelas</th>
               <th>Pilihan Ekskul</th>
+              <th>Keterangan Input</th>
               <th>Status</th>
               <th>Tanggal</th>
-              <th style="width:120px;">Aksi</th>
+              <th style="width:150px;">Aksi</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -617,6 +745,7 @@ function renderPendaftaran() {
     return;
   }
 
+  // Mode Kartu (Per Formulir + Pratinjau TTD)
   container.innerHTML = list.map((p) => {
     const labelForm = p.jenis_form === 'angket_minat' ? 'Angket Minat' : 'Pendaftaran Program';
     const pilihan = [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul].filter(Boolean);
@@ -659,34 +788,30 @@ function eksporExcelPendaftar() {
     return showToast('Tidak ada data pendaftar untuk diekspor.');
   }
 
-  const sorted = [...list].sort((a, b) =>
-    (a.kelas || '').localeCompare(b.kelas || '', 'id', { numeric: true }) ||
-    (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '', 'id')
-  );
+  const grouped = kelompokkanPendaftarPerSantri(list);
 
-  const rows = sorted.map((p, idx) => ({
+  const rows = grouped.map((g, idx) => ({
     No: idx + 1,
-    NIS: p.nis || '-',
-    Nama_Santri: p.nama_lengkap || '-',
-    Kelas: p.kelas || '-',
-    Ekskul_1: p.ekskul1?.nama_ekskul || '-',
-    Ekskul_2: p.ekskul2?.nama_ekskul || '-',
-    Ekskul_3: p.ekskul3?.nama_ekskul || '-',
-    Status: p.status || '-',
-    Orang_Tua_Wali: p.nama_ortu || '-',
-    Alasan: p.alasan || '',
-    Tanggal_Daftar: formatTanggalSingkatID(p.created_at)
+    NIS: g.nis || '-',
+    Nama_Santri: g.nama_lengkap || '-',
+    Kelas: g.kelas || '-',
+    Keterangan_Input: g.keteranganText,
+    Pilihan_Pendaftaran: g.ekskulDaftar.join(', ') || '-',
+    Pilihan_Angket_Minat: g.ekskulAngket.join(', ') || '-',
+    Status: g.statusCatatan ? `${g.statusUtama} (${g.statusCatatan})` : g.statusUtama,
+    Orang_Tua_Wali: g.nama_ortu || '-',
+    Tanggal_Terakhir: formatTanggalSingkatID(g.latest_created_at)
   }));
 
   const hitungEkskul = new Map();
-  for (const p of sorted) {
-    [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul]
-      .filter(Boolean)
-      .forEach((nama) => hitungEkskul.set(nama, (hitungEkskul.get(nama) || 0) + 1));
+  for (const g of grouped) {
+    for (const nama of g.ekskulGabung) {
+      hitungEkskul.set(nama, (hitungEkskul.get(nama) || 0) + 1);
+    }
   }
   const rekapRows = Array.from(hitungEkskul.entries())
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'))
-    .map(([nama, jml], i) => ({ No: i + 1, Cabang_Ekskul: nama, Jumlah_Pendaftar: jml }));
+    .map(([nama, jml], i) => ({ No: i + 1, Cabang_Ekskul: nama, Jumlah_Santri: jml }));
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Daftar_Pendaftar');
@@ -695,7 +820,7 @@ function eksporExcelPendaftar() {
   }
   const statusTag = $('filterStatusDaftar')?.value || 'semua';
   XLSX.writeFile(wb, `Daftar_Pendaftar_Ekskul_${statusTag}.xlsx`);
-  showToast(`File Excel berisi ${rows.length} pendaftar berhasil diunduh.`);
+  showToast(`File Excel berisi ${rows.length} santri unik berhasil diunduh.`);
 }
 
 export async function muatPendaftaran() {
@@ -813,6 +938,24 @@ async function setujuiPendaftaran(item) {
   }
 }
 
+async function setujuiGrupPendaftaran(ids, namaSantri) {
+  const targetItems = cachedPendaftaran.filter((p) => ids.includes(p.id) && p.status === 'menunggu');
+  if (targetItems.length === 0) return;
+
+  try {
+    for (const item of targetItems) {
+      await prosesSetujuiSatuPendaftaran(item);
+    }
+    const labelJml = targetItems.length > 1 ? ` (${targetItems.length} formulir)` : '';
+    showToast(`${namaSantri}${labelJml} disetujui & masuk daftar peserta ekskul!`);
+    await muatPendaftaran();
+    await muatMasterAdmin();
+    ctx.onMasterChanged();
+  } catch (err) {
+    alert('Gagal memproses persetujuan: ' + err.message);
+  }
+}
+
 async function setujuiSemuaPendaftaran() {
   const pendingList = getFilteredPendaftaran().filter((p) => p.status === 'menunggu');
   if (pendingList.length === 0) {
@@ -820,7 +963,7 @@ async function setujuiSemuaPendaftaran() {
   }
 
   const konfirmasi = confirm(
-    `Setujui sekaligus ${pendingList.length} pendaftar yang sedang menunggu?\n\nSemua santri akan otomatis masuk ke master data dan daftar presensi ekskul pilihannya.`
+    `Setujui sekaligus ${pendingList.length} formulir yang sedang menunggu?\n\nSemua santri akan otomatis masuk ke master data dan daftar presensi ekskul pilihannya.`
   );
   if (!konfirmasi) return;
 
@@ -851,9 +994,9 @@ async function setujuiSemuaPendaftaran() {
   ctx.onMasterChanged();
 
   if (gagal === 0) {
-    showToast(`Berhasil! ${berhasil} pendaftar disetujui & masuk daftar presensi ekskul.`);
+    showToast(`Berhasil! ${berhasil} formulir disetujui & masuk daftar presensi ekskul.`);
   } else {
-    alert(`Selesai diproses:\n• Berhasil: ${berhasil} santri\n• Gagal: ${gagal} santri\n\nSilakan klik Muat Ulang untuk mengecek sisa data yang gagal.`);
+    alert(`Selesai diproses:\n• Berhasil: ${berhasil} formulir\n• Gagal: ${gagal} formulir\n\nSilakan klik Muat Ulang untuk mengecek sisa data yang gagal.`);
   }
 }
 
@@ -1316,7 +1459,7 @@ export function initJadwalModule(context) {
     }
   });
 
-  // Pendaftaran Santri (Khusus Admin): Mode List Ringkas, Filter & Ekspor Excel
+  // Pendaftaran Santri (Khusus Admin): Mode List Ringkas (1 Nama / Santri), Filter & Ekspor Excel
   $('filterStatusDaftar').addEventListener('change', muatPendaftaran);
   $('filterEkskulDaftar')?.addEventListener('change', renderPendaftaran);
   $('cariPendaftar')?.addEventListener('input', renderPendaftaran);
@@ -1343,6 +1486,34 @@ export function initJadwalModule(context) {
       if (!item) return;
       if (item.jenis_form === 'angket_minat') cetakForm0301(item);
       else cetakForm0303(item);
+      return;
+    }
+
+    const btnApproveGroup = e.target.closest('.btn-approve-group');
+    if (btnApproveGroup) {
+      const ids = (btnApproveGroup.dataset.ids || '').split(',').map(Number).filter(Boolean);
+      const nama = btnApproveGroup.dataset.nama || 'Santri';
+      await setujuiGrupPendaftaran(ids, nama);
+      return;
+    }
+
+    const btnRejectGroup = e.target.closest('.btn-reject-group');
+    if (btnRejectGroup) {
+      const ids = (btnRejectGroup.dataset.ids || '').split(',').map(Number).filter(Boolean);
+      const nama = btnRejectGroup.dataset.nama || 'santri ini';
+      if (ids.length === 0) return;
+      const msg = ids.length > 1
+        ? `Tolak semua (${ids.length}) formulir menunggu milik ${nama}?`
+        : `Tolak pendaftaran milik ${nama}?`;
+      if (!confirm(msg)) return;
+
+      const { error } = await supabase
+        .from('pendaftaran_ekskul')
+        .update({ status: 'ditolak' })
+        .in('id', ids);
+      if (error) return alert(error.message);
+      showToast(`Pendaftaran ${nama} ditolak.`);
+      await muatPendaftaran();
       return;
     }
 
