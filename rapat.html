@@ -17,6 +17,10 @@
     .status-row { display: flex; gap: 8px; flex-wrap: wrap; }
     .status-row label { flex: 1; min-width: 90px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 10px; cursor: pointer; font-weight: 600; background: #fff; }
     .status-row input { width: auto; margin: 0; }
+    .foto-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .foto-actions label { flex: 1; min-width: 140px; text-align: center; cursor: pointer; }
+    .foto-preview-box { position: relative; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; background: #0f172a; margin-top: 8px; }
+    .foto-preview-box img { width: 100%; max-height: 280px; object-fit: contain; display: block; margin: 0 auto; }
     .ttd-box { position: relative; border: 1.5px dashed #94a3b8; border-radius: 10px; background: #fff; height: 170px; touch-action: none; }
     .ttd-box canvas { width: 100%; height: 100%; display: block; border-radius: 10px; }
     .ttd-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #94a3b8; pointer-events: none; font-size: 0.88rem; }
@@ -86,6 +90,28 @@
           <input type="text" id="inputKeteranganRapat" placeholder="Contoh: Sedang ada agenda keluarga / kurang sehat" />
         </div>
 
+        <!-- Foto Bukti Kehadiran -->
+        <div class="form-group">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <label id="labelFotoRapat" style="margin:0;">Foto Bukti Kehadiran *</label>
+            <button type="button" id="btnHapusFotoRapat" class="btn btn-soft btn-sm hidden">Hapus Foto</button>
+          </div>
+          <div class="foto-actions">
+            <label class="btn btn-soft btn-sm">
+              📷 Ambil Foto Kamera
+              <input type="file" id="inputFotoKameraRapat" accept="image/*" capture="user" style="display:none;" />
+            </label>
+            <label class="btn btn-soft btn-sm">
+              🖼️ Pilih dari Galeri
+              <input type="file" id="inputFotoGaleriRapat" accept="image/*" style="display:none;" />
+            </label>
+          </div>
+          <div id="statusFotoRapat" class="muted" style="font-size:0.8rem;">Foto otomatis dikompres &amp; diberi stempel nama + waktu WIB.</div>
+          <div id="wrapPreviewFotoRapat" class="foto-preview-box hidden">
+            <img id="imgPreviewFotoRapat" alt="Pratinjau foto kehadiran" />
+          </div>
+        </div>
+
         <div id="wrapTtdRapat" class="form-group">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <label style="margin:0;">Tanda Tangan Digital *</label>
@@ -115,7 +141,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script type="module">
-    import { supabase, $, escapeHtml, showToast, SignaturePad, formatTanggalSingkatID } from './js/config.js';
+    import { supabase, $, escapeHtml, showToast, SignaturePad, formatTanggalSingkatID, formatWaktuWIB } from './js/config.js';
 
     const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -123,12 +149,97 @@
     let daftarRapat = [];
     let daftarPelatih = [];
     let sigPad = null;
+    let rawFotoFile = null;
+    let compressedFotoDataUrl = null;
 
     function formatHariTanggalID(isoDate) {
       if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
       const [y, m, d] = isoDate.split('-').map(Number);
       const dt = new Date(y, m - 1, d);
       return `${HARI_ID[dt.getDay()] || ''}, ${d} ${BULAN_ID[m - 1] || ''} ${y}`;
+    }
+
+    function getNamaAktif() {
+      const sel = $('selectPelatihRapat');
+      if (sel.value === '__MANUAL__') return $('inputNamaManual').value.trim() || 'Peserta Rapat';
+      if (sel.value) return sel.options[sel.selectedIndex]?.dataset.nama || 'Peserta Rapat';
+      return 'Peserta Rapat';
+    }
+
+    function getJudulRapatAktif() {
+      const id = Number($('selectRapatAktif').value);
+      return daftarRapat.find((x) => x.id === id)?.judul || 'Rapat Pelatih Al-Andalus';
+    }
+
+    async function prosesKompresFotoRapat(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('File yang dipilih bukan gambar valid.'));
+          img.onload = () => {
+            const MAX_W = 640;
+            const scale = img.width > MAX_W ? MAX_W / img.width : 1;
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+
+            // Stempel nama, kegiatan & waktu WIB di bagian bawah foto
+            const barH = Math.max(50, Math.round(h * 0.14));
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+            ctx.fillRect(0, h - barH, w, barH);
+
+            const fontMain = Math.max(12, Math.round(w * 0.026));
+            const fontSub = Math.max(10, Math.round(w * 0.021));
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `bold ${fontMain}px sans-serif`;
+            ctx.fillText(getNamaAktif(), 12, h - barH + fontMain + 8);
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = `${fontSub}px sans-serif`;
+            const waktuTeks = `${formatWaktuWIB(new Date())} • ${getJudulRapatAktif()}`;
+            ctx.fillText(waktuTeks.slice(0, 68), 12, h - 10);
+
+            resolve(canvas.toDataURL('image/jpeg', 0.68));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function renderFotoRapat(file) {
+      if (!file) return;
+      $('statusFotoRapat').textContent = 'Mengompres foto & menambahkan stempel waktu...';
+      try {
+        compressedFotoDataUrl = await prosesKompresFotoRapat(file);
+        $('imgPreviewFotoRapat').src = compressedFotoDataUrl;
+        $('wrapPreviewFotoRapat').classList.remove('hidden');
+        $('btnHapusFotoRapat').classList.remove('hidden');
+        const kb = Math.round((compressedFotoDataUrl.length * 3) / 4 / 1024);
+        $('statusFotoRapat').textContent = `✓ Foto siap dikirim (${kb} KB) — sudah berstempel waktu WIB.`;
+      } catch (err) {
+        compressedFotoDataUrl = null;
+        $('statusFotoRapat').textContent = err.message;
+        showToast(err.message);
+      }
+    }
+
+    function bersihkanFotoRapat() {
+      rawFotoFile = null;
+      compressedFotoDataUrl = null;
+      $('inputFotoKameraRapat').value = '';
+      $('inputFotoGaleriRapat').value = '';
+      $('imgPreviewFotoRapat').src = '';
+      $('wrapPreviewFotoRapat').classList.add('hidden');
+      $('btnHapusFotoRapat').classList.add('hidden');
+      $('statusFotoRapat').textContent = 'Foto otomatis dikompres & diberi stempel nama + waktu WIB.';
     }
 
     function renderInfoRapat() {
@@ -202,6 +313,8 @@
         info.innerHTML = `<strong>Cabang Ekskul:</strong> ${escapeHtml(opt?.dataset.ekskul || '-')}`;
         info.classList.remove('hidden');
       }
+
+      if (rawFotoFile) renderFotoRapat(rawFotoFile);
     }
 
     function updateStatusUI() {
@@ -209,6 +322,9 @@
       const isHadir = st === 'Hadir';
       $('wrapTtdRapat').classList.toggle('hidden', !isHadir);
       $('wrapKeteranganRapat').classList.toggle('hidden', isHadir);
+      $('labelFotoRapat').textContent = isHadir
+        ? 'Foto Bukti Kehadiran *'
+        : 'Foto Bukti Izin / Surat Sakit (Opsional)';
     }
 
     async function init() {
@@ -245,10 +361,24 @@
       renderDropdownPelatih('');
       updateStatusUI();
 
-      $('selectRapatAktif').addEventListener('change', renderInfoRapat);
+      $('selectRapatAktif').addEventListener('change', () => {
+        renderInfoRapat();
+        if (rawFotoFile) renderFotoRapat(rawFotoFile);
+      });
       $('cariNamaPelatihRapat').addEventListener('input', (e) => renderDropdownPelatih(e.target.value));
       $('selectPelatihRapat').addEventListener('change', updatePilihanPelatihUI);
       $('btnHapusTtdRapat').addEventListener('click', () => sigPad.clear());
+      $('btnHapusFotoRapat').addEventListener('click', bersihkanFotoRapat);
+
+      const handlePilihFoto = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        rawFotoFile = f;
+        renderFotoRapat(f);
+      };
+      $('inputFotoKameraRapat').addEventListener('change', handlePilihFoto);
+      $('inputFotoGaleriRapat').addEventListener('change', handlePilihFoto);
+
       document.querySelectorAll('input[name="statusRapat"]').forEach((r) => r.addEventListener('change', updateStatusUI));
 
       $('btnIsiLagiRapat').addEventListener('click', () => {
@@ -258,6 +388,7 @@
         if (targetId && daftarRapat.some((r) => r.id === targetId)) {
           $('selectRapatAktif').value = String(targetId);
         }
+        bersihkanFotoRapat();
         sigPad.clear();
         renderInfoRapat();
         renderDropdownPelatih('');
@@ -286,13 +417,16 @@
         }
 
         if (!namaPelatih) return showToast('Silakan pilih atau ketik nama Anda terlebih dahulu.');
+        if (status === 'Hadir' && !compressedFotoDataUrl) {
+          return showToast('Mohon ambil atau unggah foto bukti kehadiran terlebih dahulu.');
+        }
         if (status === 'Hadir' && !sigPad.hasSignature) {
           return showToast('Mohon bubuhkan tanda tangan digital terlebih dahulu.');
         }
 
         const btn = $('btnKirimPresensiRapat');
         btn.disabled = true;
-        btn.textContent = 'Menyimpan presensi...';
+        btn.textContent = 'Menyimpan presensi & foto...';
 
         try {
           const { error } = await supabase.rpc('kirim_presensi_rapat', {
@@ -302,7 +436,8 @@
             p_ekskul_teks: ekskulTeks,
             p_status: status,
             p_keterangan: $('inputKeteranganRapat').value.trim() || null,
-            p_ttd_data: status === 'Hadir' ? sigPad.toDataURL() : null
+            p_ttd_data: status === 'Hadir' ? sigPad.toDataURL() : null,
+            p_foto_data: compressedFotoDataUrl || null
           });
           if (error) throw error;
 
