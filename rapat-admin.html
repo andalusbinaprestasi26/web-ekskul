@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kelola Presensi Rapat Pelatih — Admin Al-Andalus</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body { background: #f8fafc; }
+    .admin-rapat-wrap { max-width: 1120px; margin: 20px auto; padding: 0 16px 48px; }
+    .topbar-rapat { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .stat-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; }
+    .stat-box .lbl { font-size: 0.78rem; color: #64748b; }
+    .stat-box .num { font-size: 1.45rem; font-weight: 800; color: #0f172a; margin-top: 2px; }
+    .ttd-mini { height: 34px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 2px; }
+    .sign-config { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <main class="admin-rapat-wrap">
+    <div id="gateLoading" class="card">
+      <p class="empty-state">Memeriksa akses Admin...</p>
+    </div>
+
+    <div id="gateDitolak" class="card hidden" style="max-width:460px; margin:60px auto; text-align:center; padding:28px;">
+      <h3 style="margin:0 0 8px;">Akses Khusus Admin</h3>
+      <p class="muted" style="margin:0 0 16px;">Silakan login menggunakan akun Admin di Portal Utama terlebih dahulu.</p>
+      <a href="index.html" class="btn btn-primary">Masuk di Portal Utama</a>
+    </div>
+
+    <div id="panelAdminRapat" class="hidden">
+      <div class="topbar-rapat">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <img src="logo.png" alt="Logo" style="width:42px; height:42px; object-fit:contain;" onerror="this.style.display='none'" />
+          <div>
+            <h2 style="margin:0;">Presensi Rapat Pelatih</h2>
+            <p class="muted" style="margin:2px 0 0; font-size:0.86rem;">Kelola sesi rapat, bagikan link presensi &amp; cetak format resmi AIS-FRM-SEK.01.01.</p>
+          </div>
+        </div>
+        <div class="inline-actions">
+          <a href="rapat.html" target="_blank" class="btn btn-soft btn-sm">🔗 Buka Halaman Presensi</a>
+          <a href="index.html" class="btn btn-primary btn-sm">← Kembali ke Portal</a>
+        </div>
+      </div>
+
+      <!-- 1. Buat Sesi Rapat Baru -->
+      <div class="card">
+        <h3 style="margin:0 0 12px;">+ Buat Sesi Rapat Baru</h3>
+        <form id="formBuatRapat">
+          <div class="grid-3">
+            <div class="form-group">
+              <label for="inJudulRapat">Acara / Judul Rapat *</label>
+              <input type="text" id="inJudulRapat" placeholder="Contoh: Rapat Koordinasi Ekskul Semester Genap" required />
+            </div>
+            <div class="form-group">
+              <label for="inTanggalRapat">Hari / Tanggal *</label>
+              <input type="date" id="inTanggalRapat" required />
+            </div>
+            <div class="form-group">
+              <label for="inWaktuRapat">Pukul</label>
+              <input type="text" id="inWaktuRapat" placeholder="Contoh: 13.30 - 15.00 WIB" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="inTempatRapat">Tempat</label>
+              <input type="text" id="inTempatRapat" placeholder="Contoh: Aula Al-Andalus / Zoom Meeting" />
+            </div>
+            <div class="form-group">
+              <label for="inAgendaRapat">Keterangan Agenda (Opsional)</label>
+              <input type="text" id="inAgendaRapat" placeholder="Contoh: Sosialisasi jadwal, presensi digital & target prestasi" />
+            </div>
+          </div>
+          <button type="submit" id="btnSimpanRapatBaru" class="btn btn-primary">Buat &amp; Buka Presensi Rapat</button>
+        </form>
+      </div>
+
+      <!-- 2. Pilih & Kelola Sesi Rapat -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 style="margin:0;">Monitoring &amp; Cetak Daftar Hadir (AIS-FRM-SEK.01.01)</h3>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Pilih sesi rapat untuk menyalin link WA, melihat kehadiran, atau mencetak format resmi A4.</p>
+          </div>
+          <button type="button" id="btnMuatUlangRapat" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
+        </div>
+
+        <div class="grid-2" style="align-items:end; margin-bottom:14px;">
+          <div class="form-group mb-0">
+            <label for="selectSesiRapatAdmin">Pilih Sesi Rapat</label>
+            <select id="selectSesiRapatAdmin">
+              <option value="">-- Belum ada sesi rapat --</option>
+            </select>
+          </div>
+          <div class="inline-actions" style="flex-wrap:wrap;">
+            <button type="button" id="btnSalinLinkRapat" class="btn btn-primary btn-sm">📋 Salin Link &amp; Pesan WA</button>
+            <button type="button" id="btnToggleStatusRapat" class="btn btn-soft btn-sm">🔒 Tutup Presensi</button>
+            <button type="button" id="btnCetakDaftarHadir" class="btn btn-soft btn-sm">🖨️ Cetak Form SEK.01.01 (PDF)</button>
+            <button type="button" id="btnExportExcelRapat" class="btn btn-success btn-sm">📥 Excel</button>
+            <button type="button" id="btnHapusSesiRapat" class="btn btn-danger btn-sm">🗑️ Hapus</button>
+          </div>
+        </div>
+
+        <div id="infoSesiAdmin" class="muted" style="font-size:0.86rem; margin-bottom:12px;"></div>
+
+        <!-- Pengaturan Nama Penanda Tangan Form AIS-FRM-SEK.01.01 -->
+        <div class="sign-config">
+          <div class="muted" style="font-size:0.8rem; font-weight:700; margin-bottom:8px;">Pengaturan Kolom Tanda Tangan Form AIS-FRM-SEK.01.01 (Opsional — tersimpan otomatis)</div>
+          <div class="grid-2">
+            <div class="form-group mb-0">
+              <label for="inDisiapkanNama" style="font-size:0.82rem;">Disiapkan (Nama / Jabatan)</label>
+              <input type="text" id="inDisiapkanNama" placeholder="Kosongkan jika ingin ditulis tangan / isi nama penyiap..." />
+            </div>
+            <div class="form-group mb-0">
+              <label for="inDiperiksaNama" style="font-size:0.82rem;">Diperiksa / Diketahui (Nama / Jabatan)</label>
+              <input type="text" id="inDiperiksaNama" placeholder="Kosongkan jika ingin ditulis tangan / isi nama Kasi..." />
+            </div>
+          </div>
+        </div>
+
+        <div class="stat-strip">
+          <div class="stat-box"><div class="lbl">Hadir</div><div id="statHadir" class="num" style="color:#0f766e;">0</div></div>
+          <div class="stat-box"><div class="lbl">Izin</div><div id="statIzin" class="num" style="color:#d97706;">0</div></div>
+          <div class="stat-box"><div class="lbl">Sakit</div><div id="statSakit" class="num" style="color:#2563eb;">0</div></div>
+          <div class="stat-box"><div class="lbl">Belum Presensi</div><div id="statBelum" class="num" style="color:#dc2626;">0</div></div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+          <div class="inline-actions">
+            <button type="button" id="btnTabSudah" class="btn btn-primary btn-sm">✓ Sudah Presensi</button>
+            <button type="button" id="btnTabBelum" class="btn btn-soft btn-sm">⏳ Belum Presensi</button>
+          </div>
+          <input type="search" id="cariPesertaRapat" placeholder="Cari nama pelatih / ekskul..." style="max-width:260px;" autocomplete="off" />
+        </div>
+
+        <div id="wrapTabelSudah" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:40px;">No</th>
+                <th>Nama</th>
+                <th>Jabatan / Ekskul</th>
+                <th>Status</th>
+                <th>Waktu Hadir</th>
+                <th>Tanda Tangan</th>
+                <th style="width:70px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tbodySudahPresensi">
+              <tr><td colspan="7" class="empty-state">Pilih sesi rapat untuk melihat daftar hadir.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="wrapTabelBelum" class="table-wrap hidden">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:40px;">No</th>
+                <th>Nama Pelatih</th>
+                <th>Cabang Ekskul</th>
+                <th style="width:220px;">Catat Manual oleh Admin</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyBelumPresensi">
+              <tr><td colspan="4" class="empty-state">Semua pelatih aktif sudah mengisi presensi.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { supabase, $, escapeHtml, showToast, getTodayISO, formatWaktuWIB, formatTanggalSingkatID } from './js/config.js';
+
+    const SIGN_STORAGE_KEY = 'binpres_rapat_sign_v1';
+    const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+    let currentUser = null;
+    let semuaRapat = [];
+    let semuaPelatih = [];
+    let presensiAktif = [];
+
+    function formatHariTanggalID(isoDate) {
+      if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
+      const [y, m, d] = isoDate.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const hari = HARI_ID[dt.getDay()] || '';
+      return `${hari}, ${d} ${BULAN_ID[m - 1] || ''} ${y}`;
+    }
+
+    function formatJamWIB(isoTs) {
+      if (!isoTs) return '-';
+      try {
+        const dt = new Date(isoTs);
+        const jam = dt.toLocaleTimeString('id-ID', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }).replace('.', ':');
+        return `${jam} WIB`;
+      } catch {
+        return '-';
+      }
+    }
+
+    function formatJabatan(ekskulTeks) {
+      const t = (ekskulTeks || '').trim();
+      if (!t || t === '-') return 'Pelatih Ekstrakurikuler';
+      if (/^(pelatih|pembina|admin|kasi|koordinator|kepala|staf|tamu|ustadz|ustadzah)/i.test(t)) {
+        return t;
+      }
+      return `Pelatih ${t}`;
+    }
+
+    function muatPengaturanTTD() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SIGN_STORAGE_KEY) || '{}');
+        if ($('inDisiapkanNama')) $('inDisiapkanNama').value = saved.disiapkan || '';
+        if ($('inDiperiksaNama')) $('inDiperiksaNama').value = saved.diperiksa || '';
+      } catch { /* abaikan */ }
+    }
+
+    function simpanPengaturanTTD() {
+      try {
+        localStorage.setItem(SIGN_STORAGE_KEY, JSON.stringify({
+          disiapkan: $('inDisiapkanNama')?.value.trim() || '',
+          diperiksa: $('inDiperiksaNama')?.value.trim() || ''
+        }));
+      } catch { /* abaikan */ }
+    }
+
+    function getRapatTerpilih() {
+      const id = Number($('selectSesiRapatAdmin').value);
+      return semuaRapat.find((r) => r.id === id) || null;
+    }
+
+    function renderKontenRapat() {
+      const rapat = getRapatTerpilih();
+      const q = ($('cariPesertaRapat').value || '').trim().toLowerCase();
+
+      if (!rapat) {
+        $('infoSesiAdmin').textContent = 'Belum ada sesi rapat yang dipilih.';
+        $('tbodySudahPresensi').innerHTML = '<tr><td colspan="7" class="empty-state">Buat atau pilih sesi rapat terlebih dahulu.</td></tr>';
+        $('tbodyBelumPresensi').innerHTML = '<tr><td colspan="4" class="empty-state">-</td></tr>';
+        $('statHadir').textContent = '0';
+        $('statIzin').textContent = '0';
+        $('statSakit').textContent = '0';
+        $('statBelum').textContent = '0';
+        return;
+      }
+
+      const statusBadge = rapat.dibuka
+        ? '<span class="badge badge-disetujui">Presensi Dibuka</span>'
+        : '<span class="badge badge-ditolak">Presensi Ditutup</span>';
+      $('infoSesiAdmin').innerHTML = `
+        ${statusBadge}
+        &nbsp;&bull;&nbsp; <strong>${escapeHtml(formatHariTanggalID(rapat.tanggal))}</strong>
+        ${rapat.waktu ? ` (${escapeHtml(rapat.waktu)})` : ''}
+        ${rapat.tempat ? ` &bull; 📍 ${escapeHtml(rapat.tempat)}` : ''}
+        ${rapat.agenda ? ` &bull; Agenda: ${escapeHtml(rapat.agenda)}` : ''}
+      `;
+      $('btnToggleStatusRapat').textContent = rapat.dibuka ? '🔒 Tutup Presensi' : '🔓 Buka Kembali';
+
+      const jmlHadir = presensiAktif.filter((p) => p.status === 'Hadir').length;
+      const jmlIzin = presensiAktif.filter((p) => p.status === 'Izin').length;
+      const jmlSakit = presensiAktif.filter((p) => p.status === 'Sakit').length;
+
+      const sudahIdSet = new Set(presensiAktif.map((p) => p.pelatih_id).filter(Boolean));
+      const sudahNamaSet = new Set(presensiAktif.map((p) => (p.nama_pelatih || '').trim().toLowerCase()));
+      const belumList = semuaPelatih.filter((p) =>
+        !sudahIdSet.has(p.id) && !sudahNamaSet.has((p.nama_lengkap || '').trim().toLowerCase())
+      );
+
+      $('statHadir').textContent = String(jmlHadir);
+      $('statIzin').textContent = String(jmlIzin);
+      $('statSakit').textContent = String(jmlSakit);
+      $('statBelum').textContent = String(belumList.length);
+      $('btnTabSudah').textContent = `✓ Sudah Presensi (${presensiAktif.length})`;
+      $('btnTabBelum').textContent = `⏳ Belum Presensi (${belumList.length})`;
+
+      const sudahFiltered = q
+        ? presensiAktif.filter((p) =>
+            (p.nama_pelatih || '').toLowerCase().includes(q) ||
+            (p.ekskul_teks || '').toLowerCase().includes(q)
+          )
+        : presensiAktif;
+
+      if (sudahFiltered.length === 0) {
+        $('tbodySudahPresensi').innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada data presensi pada rapat ini.</td></tr>';
+      } else {
+        $('tbodySudahPresensi').innerHTML = sudahFiltered.map((p, idx) => {
+          const badgeCls = p.status === 'Hadir' ? 'badge-disetujui' : (p.status === 'Izin' ? 'badge-menunggu' : 'badge-ditolak');
+          const ttdHtml = (p.ttd_data && p.ttd_data.startsWith('data:image/'))
+            ? `<img src="${p.ttd_data}" class="ttd-mini" alt="TTD" />`
+            : `<span class="muted" style="font-size:0.78rem;">${p.keterangan ? escapeHtml(p.keterangan) : 'Input manual'}</span>`;
+          return `
+            <tr>
+              <td>${idx + 1}</td>
+              <td><strong>${escapeHtml(p.nama_pelatih)}</strong></td>
+              <td>${escapeHtml(formatJabatan(p.ekskul_teks))}</td>
+              <td>
+                <span class="badge ${badgeCls}">${escapeHtml(p.status)}</span>
+                ${p.keterangan ? `<div class="muted" style="font-size:0.76rem; margin-top:2px;">${escapeHtml(p.keterangan)}</div>` : ''}
+              </td>
+              <td style="white-space:nowrap; font-size:0.84rem;">${escapeHtml(formatJamWIB(p.waktu_hadir))}</td>
+              <td>${ttdHtml}</td>
+              <td>
+                <button type="button" class="btn btn-danger btn-sm btn-hapus-presensi" data-id="${p.id}" title="Hapus baris">✕</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      const belumFiltered = q
+        ? belumList.filter((p) =>
+            (p.nama_lengkap || '').toLowerCase().includes(q) ||
+            (p.daftar_ekskul || '').toLowerCase().includes(q)
+          )
+        : belumList;
+
+      if (belumFiltered.length === 0) {
+        $('tbodyBelumPresensi').innerHTML = '<tr><td colspan="4" class="empty-state">Tidak ada pelatih dalam daftar belum presensi.</td></tr>';
+      } else {
+        $('tbodyBelumPresensi').innerHTML = belumFiltered.map((p, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(p.nama_lengkap)}</strong></td>
+            <td>${escapeHtml(p.daftar_ekskul || '-')}</td>
+            <td>
+              <div class="inline-actions" style="flex-wrap:nowrap;">
+                <button type="button" class="btn btn-success btn-sm btn-manual-status" data-id="${p.id}" data-nama="${escapeHtml(p.nama_lengkap)}" data-ekskul="${escapeHtml(p.daftar_ekskul || '-')}" data-status="Hadir">Hadir</button>
+                <button type="button" class="btn btn-soft btn-sm btn-manual-status" data-id="${p.id}" data-nama="${escapeHtml(p.nama_lengkap)}" data-ekskul="${escapeHtml(p.daftar_ekskul || '-')}" data-status="Izin">Izin</button>
+                <button type="button" class="btn btn-soft btn-sm btn-manual-status" data-id="${p.id}" data-nama="${escapeHtml(p.nama_lengkap)}" data-ekskul="${escapeHtml(p.daftar_ekskul || '-')}" data-status="Sakit">Sakit</button>
+              </div>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    async function muatPresensiSesiAktif() {
+      const rapat = getRapatTerpilih();
+      if (!rapat) {
+        presensiAktif = [];
+        renderKontenRapat();
+        return;
+      }
+      const { data, error } = await supabase
+        .from('presensi_rapat_pelatih')
+        .select('*')
+        .eq('rapat_id', rapat.id)
+        .order('waktu_hadir', { ascending: true });
+
+      if (error) return showToast('Gagal memuat presensi: ' + error.message);
+      presensiAktif = data || [];
+      renderKontenRapat();
+    }
+
+    async function muatDaftarRapat(pilihId = null) {
+      const [{ data: rapatData, error }, { data: pelatihData }] = await Promise.all([
+        supabase.from('rapat_pelatih').select('*').order('tanggal', { ascending: false }).order('id', { ascending: false }),
+        supabase.rpc('daftar_pelatih_rapat')
+      ]);
+      if (error) return showToast('Gagal memuat rapat: ' + error.message);
+
+      semuaRapat = rapatData || [];
+      semuaPelatih = pelatihData || [];
+
+      const sel = $('selectSesiRapatAdmin');
+      const prev = pilihId ? String(pilihId) : sel.value;
+
+      if (semuaRapat.length === 0) {
+        sel.innerHTML = '<option value="">-- Belum ada sesi rapat --</option>';
+      } else {
+        sel.innerHTML = semuaRapat.map((r) => {
+          const st = r.dibuka ? '🟢' : '🔒';
+          return `<option value="${r.id}">${st} ${escapeHtml(r.judul)} — ${escapeHtml(formatTanggalSingkatID(r.tanggal))}</option>`;
+        }).join('');
+        if (prev && semuaRapat.some((r) => String(r.id) === prev)) {
+          sel.value = prev;
+        }
+      }
+      await muatPresensiSesiAktif();
+    }
+
+    function cetakPdfDaftarHadir() {
+      const rapat = getRapatTerpilih();
+      if (!rapat) return showToast('Pilih sesi rapat terlebih dahulu.');
+
+      simpanPengaturanTTD();
+      const disiapkanNama = $('inDisiapkanNama')?.value.trim() || '';
+      const diperiksaNama = $('inDiperiksaNama')?.value.trim() || '';
+
+      const logoUrl = `${window.location.origin}/logo.png`;
+      const acaraAgenda = rapat.agenda ? `${rapat.judul} — ${rapat.agenda}` : rapat.judul;
+      const hariTanggal = formatHariTanggalID(rapat.tanggal);
+      const pukul = rapat.waktu || '-';
+      const tempat = rapat.tempat || '-';
+
+      // Paginasi otomatis: 13 baris per halaman sesuai format asli AIS-FRM-SEK.01.01
+      const ROWS_PER_PAGE = 13;
+      const totalData = presensiAktif.length;
+      const totalPages = Math.max(1, Math.ceil(totalData / ROWS_PER_PAGE));
+
+      function buildHeader(pageNum) {
+        return `
+          <table class="iso-header">
+            <colgroup>
+              <col style="width:24%;" />
+              <col style="width:26.5%;" />
+              <col style="width:24%;" />
+              <col style="width:25.5%;" />
+            </colgroup>
+            <tr class="iso-top">
+              <td class="iso-logo-cell">
+                <img src="${escapeHtml(logoUrl)}" alt="Logo Al-Andalus" onerror="this.style.display='none'" />
+              </td>
+              <td colspan="3" class="iso-title-cell">
+                <div class="iso-inst">PESANTREN ISLAM INTERNASIONAL AL-ANDALUS</div>
+                <div class="iso-sub">Dokumen Informasi &ndash; Form (FRM)</div>
+                <div class="iso-main">DAFTAR HADIR KEGIATAN</div>
+              </td>
+            </tr>
+            <tr class="iso-meta">
+              <td>Kode : AIS-FRM-SEK.01.01</td>
+              <td>Terbit/Revisi : <strong>A/0</strong></td>
+              <td>Tanggal Terbit : <span style="color:#ff0000;">01 Juli 2024</span></td>
+              <td>Halaman : <strong>${pageNum} dari ${totalPages}</strong></td>
+            </tr>
+          </table>
+        `;
+      }
+
+      function buildMetaTable() {
+        return `
+          <table class="meta-box">
+            <colgroup>
+              <col style="width:23.5%;" />
+              <col style="width:76.5%;" />
+            </colgroup>
+            <tr><td class="meta-lbl">Acara/Agenda</td><td>${escapeHtml(acaraAgenda)}</td></tr>
+            <tr><td class="meta-lbl">Tempat</td><td>${escapeHtml(tempat)}</td></tr>
+            <tr><td class="meta-lbl">Hari/Tanggal</td><td>${escapeHtml(hariTanggal)}</td></tr>
+            <tr><td class="meta-lbl">Pukul</td><td>${escapeHtml(pukul)}</td></tr>
+          </table>
+        `;
+      }
+
+      let pagesHtml = '';
+      for (let page = 1; page <= totalPages; page++) {
+        const startIdx = (page - 1) * ROWS_PER_PAGE;
+        let rowsHtml = '';
+
+        for (let offset = 0; offset < ROWS_PER_PAGE; offset++) {
+          const globalIdx = startIdx + offset;
+          const p = presensiAktif[globalIdx];
+
+          if (p) {
+            const jabatan = formatJabatan(p.ekskul_teks);
+            let ttdCell = '';
+            if (p.ttd_data && p.ttd_data.startsWith('data:image/')) {
+              ttdCell = `<img src="${p.ttd_data}" class="ttd-img" alt="TTD" />`;
+            } else if (p.status !== 'Hadir') {
+              ttdCell = `<span class="st-note">${escapeHtml(p.status)}${p.keterangan ? ` (${escapeHtml(p.keterangan)})` : ''}</span>`;
+            } else {
+              ttdCell = `<span class="st-note">Hadir (Manual)</span>`;
+            }
+
+            const waktuCell = p.status === 'Hadir'
+              ? escapeHtml(formatJamWIB(p.waktu_hadir))
+              : `${escapeHtml(formatJamWIB(p.waktu_hadir))} (${escapeHtml(p.status)})`;
+
+            rowsHtml += `
+              <tr>
+                <td class="tc">${globalIdx + 1}</td>
+                <td>${escapeHtml(p.nama_pelatih)}</td>
+                <td>${escapeHtml(jabatan)}</td>
+                <td class="tc ttd-td">${ttdCell}</td>
+                <td class="tc">${waktuCell}</td>
+              </tr>
+            `;
+          } else {
+            rowsHtml += `
+              <tr>
+                <td class="tc">&nbsp;</td>
+                <td>&nbsp;</td>
+                <td>&nbsp;</td>
+                <td class="tc">&nbsp;</td>
+                <td class="tc">&nbsp;</td>
+              </tr>
+            `;
+          }
+        }
+
+        const signBlock = page === totalPages ? `
+          <table class="sign-table">
+            <colgroup>
+              <col style="width:34%;" />
+              <col style="width:34.5%;" />
+              <col style="width:31.5%;" />
+            </colgroup>
+            <tr>
+              <td class="sign-head">Disiapkan</td>
+              <td rowspan="3" class="sign-mid">&nbsp;</td>
+              <td class="sign-head">Diperiksa/Diketahui</td>
+            </tr>
+            <tr>
+              <td class="sign-space">&nbsp;</td>
+              <td class="sign-space">&nbsp;</td>
+            </tr>
+            <tr>
+              <td class="sign-name">${escapeHtml(disiapkanNama) || '&nbsp;'}</td>
+              <td class="sign-name">${escapeHtml(diperiksaNama) || '&nbsp;'}</td>
+            </tr>
+          </table>
+        ` : '';
+
+        pagesHtml += `
+          <section class="sheet${page < totalPages ? ' page-break' : ''}">
+            ${buildHeader(page)}
+            ${buildMetaTable()}
+            <table class="absen-table">
+              <colgroup>
+                <col style="width:5%;" />
+                <col style="width:30.5%;" />
+                <col style="width:23.5%;" />
+                <col style="width:20.5%;" />
+                <col style="width:20.5%;" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>NO</th>
+                  <th>NAMA</th>
+                  <th>JABATAN</th>
+                  <th>TANDA TANGAN</th>
+                  <th>WAKTU HADIR</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            ${signBlock}
+          </section>
+        `;
+      }
+
+      const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>AIS-FRM-SEK.01.01 - ${escapeHtml(rapat.judul)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm 18mm 14mm 18mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Calibri, 'Segoe UI', Arial, sans-serif;
+      font-size: 9.5pt;
+      color: #000;
+      margin: 0;
+      background: #fff;
+    }
+    .no-print {
+      background: #0f766e;
+      color: #fff;
+      padding: 10px 16px;
+      font-family: system-ui, sans-serif;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 10px 18mm 12px;
+      border-radius: 6px;
+    }
+    .no-print button {
+      background: #fff;
+      color: #0f766e;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { margin: 0; }
+      .sheet { padding: 0 !important; }
+    }
+    .sheet { padding: 4px 18mm 18px; }
+    .page-break { page-break-after: always; }
+
+    /* Kop Resmi AIS-FRM-SEK.01.01 */
+    .iso-header {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-bottom: 12px;
+    }
+    .iso-header td {
+      border: 1px solid #000;
+      vertical-align: middle;
+    }
+    .iso-logo-cell {
+      text-align: center;
+      padding: 6px;
+      height: 78px;
+    }
+    .iso-logo-cell img {
+      max-height: 64px;
+      max-width: 100%;
+      object-fit: contain;
+    }
+    .iso-title-cell {
+      text-align: center;
+      padding: 6px 8px;
+      line-height: 1.3;
+    }
+    .iso-inst { font-size: 10pt; font-weight: 700; }
+    .iso-sub { font-size: 10pt; font-weight: 700; margin-top: 2px; }
+    .iso-main { font-size: 14pt; font-weight: 700; margin-top: 3px; letter-spacing: 0.3px; }
+    .iso-meta td {
+      font-size: 8pt;
+      text-align: center;
+      padding: 4px 4px;
+      height: 24px;
+    }
+
+    /* Tabel Info Acara */
+    .meta-box {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-bottom: 12px;
+    }
+    .meta-box td {
+      border: 1px solid #000;
+      padding: 4px 7px;
+      font-size: 9pt;
+      height: 23px;
+      vertical-align: middle;
+    }
+    .meta-lbl { font-weight: 700; }
+
+    /* Tabel Daftar Hadir 5 Kolom */
+    .absen-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-bottom: 16px;
+    }
+    .absen-table th, .absen-table td {
+      border: 1px solid #000;
+      padding: 3px 6px;
+      vertical-align: middle;
+    }
+    .absen-table thead th {
+      font-size: 8.2pt;
+      font-weight: 700;
+      text-align: center;
+      height: 28px;
+      background: #fff;
+    }
+    .absen-table tbody td {
+      font-size: 9pt;
+      height: 36px;
+    }
+    .tc { text-align: center; }
+    .ttd-td { padding: 2px 4px !important; }
+    .ttd-img {
+      max-height: 30px;
+      max-width: 108px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto;
+    }
+    .st-note { font-size: 7.8pt; color: #334155; font-style: italic; }
+
+    /* Blok Tanda Tangan Disiapkan | Diperiksa/Diketahui */
+    .sign-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      page-break-inside: avoid;
+    }
+    .sign-table td {
+      border: 1px solid #000;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .sign-head {
+      font-size: 9.5pt;
+      font-weight: 700;
+      height: 24px;
+      padding: 3px 6px;
+    }
+    .sign-space { height: 54px; }
+    .sign-name {
+      font-size: 9pt;
+      font-weight: 600;
+      height: 24px;
+      padding: 3px 6px;
+    }
+    .sign-mid { background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <span>Pratinjau Resmi <strong>AIS-FRM-SEK.01.01</strong> — pilih <strong>Save as PDF</strong> pada dialog cetak untuk menyimpan file PDF.</span>
+    <button type="button" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+  </div>
+  ${pagesHtml}
+  <script>window.addEventListener('load', () => setTimeout(() => window.print(), 350));<\/script>
+</body>
+</html>`;
+
+      const w = window.open('', '_blank');
+      if (!w) return alert('Izinkan pop-up browser untuk mencetak PDF.');
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    }
+
+    function exportExcelRapat() {
+      const rapat = getRapatTerpilih();
+      if (!rapat) return showToast('Pilih sesi rapat terlebih dahulu.');
+
+      const sudahRows = presensiAktif.map((p, i) => ({
+        NO: i + 1,
+        NAMA: p.nama_pelatih,
+        JABATAN: formatJabatan(p.ekskul_teks),
+        STATUS: p.status,
+        WAKTU_HADIR: formatJamWIB(p.waktu_hadir),
+        KETERANGAN: p.keterangan || ''
+      }));
+
+      const sudahIdSet = new Set(presensiAktif.map((p) => p.pelatih_id).filter(Boolean));
+      const sudahNamaSet = new Set(presensiAktif.map((p) => (p.nama_pelatih || '').trim().toLowerCase()));
+      const belumRows = semuaPelatih
+        .filter((p) => !sudahIdSet.has(p.id) && !sudahNamaSet.has((p.nama_lengkap || '').trim().toLowerCase()))
+        .map((p, i) => ({
+          NO: i + 1,
+          NAMA: p.nama_lengkap,
+          JABATAN: formatJabatan(p.daftar_ekskul),
+          STATUS: 'Belum Presensi'
+        }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sudahRows.length ? sudahRows : [{ Info: 'Belum ada data' }]), 'Daftar_Hadir');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(belumRows.length ? belumRows : [{ Info: 'Semua sudah presensi' }]), 'Belum_Presensi');
+      XLSX.writeFile(wb, `AIS-FRM-SEK.01.01_${rapat.tanggal || 'rapat'}.xlsx`);
+      showToast('File Excel Daftar Hadir berhasil diunduh.');
+    }
+
+    async function init() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) {
+        $('gateLoading').classList.add('hidden');
+        $('gateDitolak').classList.remove('hidden');
+        return;
+      }
+
+      const { data: prof } = await supabase.from('profiles').select('role, nama_lengkap').eq('id', session.user.id).single();
+      $('gateLoading').classList.add('hidden');
+
+      if (!prof || prof.role !== 'admin') {
+        $('gateDitolak').classList.remove('hidden');
+        return;
+      }
+
+      currentUser = session.user;
+      $('panelAdminRapat').classList.remove('hidden');
+      $('inTanggalRapat').value = getTodayISO();
+      muatPengaturanTTD();
+
+      $('inDisiapkanNama')?.addEventListener('change', simpanPengaturanTTD);
+      $('inDiperiksaNama')?.addEventListener('change', simpanPengaturanTTD);
+
+      await muatDaftarRapat();
+
+      $('formBuatRapat').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = $('btnSimpanRapatBaru');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+
+        const { data: baru, error } = await supabase
+          .from('rapat_pelatih')
+          .insert([{
+            judul: $('inJudulRapat').value.trim(),
+            tanggal: $('inTanggalRapat').value,
+            waktu: $('inWaktuRapat').value.trim() || null,
+            tempat: $('inTempatRapat').value.trim() || null,
+            agenda: $('inAgendaRapat').value.trim() || null,
+            dibuka: true,
+            created_by: currentUser.id
+          }])
+          .select('id')
+          .single();
+
+        btn.disabled = false;
+        btn.textContent = 'Buat & Buka Presensi Rapat';
+
+        if (error) return alert('Gagal membuat sesi rapat: ' + error.message);
+        $('formBuatRapat').reset();
+        $('inTanggalRapat').value = getTodayISO();
+        showToast('Sesi rapat dibuat & presensi otomatis dibuka!');
+        await muatDaftarRapat(baru.id);
+      });
+
+      $('selectSesiRapatAdmin').addEventListener('change', muatPresensiSesiAktif);
+      $('btnMuatUlangRapat').addEventListener('click', () => muatDaftarRapat());
+      $('cariPesertaRapat').addEventListener('input', renderKontenRapat);
+
+      $('btnTabSudah').addEventListener('click', () => {
+        $('btnTabSudah').className = 'btn btn-primary btn-sm';
+        $('btnTabBelum').className = 'btn btn-soft btn-sm';
+        $('wrapTabelSudah').classList.remove('hidden');
+        $('wrapTabelBelum').classList.add('hidden');
+      });
+
+      $('btnTabBelum').addEventListener('click', () => {
+        $('btnTabBelum').className = 'btn btn-primary btn-sm';
+        $('btnTabSudah').className = 'btn btn-soft btn-sm';
+        $('wrapTabelBelum').classList.remove('hidden');
+        $('wrapTabelSudah').classList.add('hidden');
+      });
+
+      $('btnSalinLinkRapat').addEventListener('click', async () => {
+        const rapat = getRapatTerpilih();
+        if (!rapat) return showToast('Pilih sesi rapat terlebih dahulu.');
+        const link = `${window.location.origin}/rapat.html?id=${rapat.id}`;
+        const teksWA = [
+          `*Assalamu'alaikum warahmatullahi wabarakatuh.*`,
+          ``,
+          `Mohon kesediaan Ustadz/Ustadzah & Bapak/Ibu Pelatih untuk mengisi *Presensi Rapat*:`,
+          `📌 *Acara/Agenda:* ${rapat.judul}${rapat.agenda ? ` (${rapat.agenda})` : ''}`,
+          `📅 *Hari/Tanggal:* ${formatHariTanggalID(rapat.tanggal)}`,
+          rapat.waktu ? `🕒 *Pukul:* ${rapat.waktu}` : '',
+          rapat.tempat ? `📍 *Tempat:* ${rapat.tempat}` : '',
+          ``,
+          `🔗 *Link Presensi:* ${link}`,
+          ``,
+          `_Jazakumullahu khairan._`
+        ].filter(Boolean).join('\n');
+
+        try {
+          await navigator.clipboard.writeText(teksWA);
+          showToast('Pesan WA & link presensi rapat berhasil disalin!');
+        } catch {
+          prompt('Salin pesan & link presensi berikut:', teksWA);
+        }
+      });
+
+      $('btnToggleStatusRapat').addEventListener('click', async () => {
+        const rapat = getRapatTerpilih();
+        if (!rapat) return;
+        const statusBaru = !rapat.dibuka;
+        const { error } = await supabase.from('rapat_pelatih').update({ dibuka: statusBaru }).eq('id', rapat.id);
+        if (error) return alert(error.message);
+        showToast(statusBaru ? 'Presensi rapat dibuka kembali.' : 'Presensi rapat ditutup.');
+        await muatDaftarRapat(rapat.id);
+      });
+
+      $('btnHapusSesiRapat').addEventListener('click', async () => {
+        const rapat = getRapatTerpilih();
+        if (!rapat) return;
+        if (!confirm(`Hapus permanen sesi rapat "${rapat.judul}" beserta seluruh data kehadirannya?`)) return;
+        const { error } = await supabase.from('rapat_pelatih').delete().eq('id', rapat.id);
+        if (error) return alert(error.message);
+        showToast('Sesi rapat berhasil dihapus.');
+        await muatDaftarRapat();
+      });
+
+      $('btnCetakDaftarHadir').addEventListener('click', cetakPdfDaftarHadir);
+      $('btnExportExcelRapat').addEventListener('click', exportExcelRapat);
+
+      $('tbodySudahPresensi').addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-hapus-presensi');
+        if (!btn) return;
+        if (!confirm('Hapus data presensi pelatih ini?')) return;
+        const { error } = await supabase.from('presensi_rapat_pelatih').delete().eq('id', Number(btn.dataset.id));
+        if (error) return alert(error.message);
+        showToast('Baris presensi dihapus.');
+        await muatPresensiSesiAktif();
+      });
+
+      $('tbodyBelumPresensi').addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-manual-status');
+        if (!btn) return;
+        const rapat = getRapatTerpilih();
+        if (!rapat) return;
+
+        const status = btn.dataset.status;
+        const { error } = await supabase.from('presensi_rapat_pelatih').upsert([{
+          rapat_id: rapat.id,
+          pelatih_id: btn.dataset.id,
+          nama_pelatih: btn.dataset.nama,
+          ekskul_teks: btn.dataset.ekskul,
+          status,
+          keterangan: 'Dicatat manual oleh Admin',
+          waktu_hadir: new Date().toISOString()
+        }], { onConflict: 'rapat_id,nama_pelatih' });
+
+        if (error) return alert('Gagal mencatat manual: ' + error.message);
+        showToast(`${btn.dataset.nama} dicatat ${status}.`);
+        await muatPresensiSesiAktif();
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
