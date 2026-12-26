@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presensi Rapat Pelatih — Al-Andalus</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { background: #f8fafc; }
+    .rapat-shell { max-width: 560px; margin: 24px auto; padding: 0 14px 40px; }
+    .rapat-header { text-align: center; margin-bottom: 18px; }
+    .rapat-header img { width: 58px; height: 58px; object-fit: contain; margin-bottom: 8px; }
+    .rapat-meta { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; font-size: 0.9rem; }
+    .rapat-meta div { margin-bottom: 4px; }
+    .rapat-meta div:last-child { margin-bottom: 0; }
+    .status-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .status-row label { flex: 1; min-width: 90px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 10px; cursor: pointer; font-weight: 600; background: #fff; }
+    .status-row input { width: auto; margin: 0; }
+    .ttd-box { position: relative; border: 1.5px dashed #94a3b8; border-radius: 10px; background: #fff; height: 170px; touch-action: none; }
+    .ttd-box canvas { width: 100%; height: 100%; display: block; border-radius: 10px; }
+    .ttd-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #94a3b8; pointer-events: none; font-size: 0.88rem; }
+    .sukses-box { text-align: center; padding: 28px 18px; }
+  </style>
+</head>
+<body>
+  <main class="rapat-shell">
+    <div class="rapat-header">
+      <img src="logo.png" alt="Logo Al-Andalus" onerror="this.style.display='none'" />
+      <h2 style="margin:0;">Presensi Rapat Pelatih</h2>
+      <p class="muted" style="margin:4px 0 0;">Bidang Bina Prestasi &amp; Ekstrakurikuler — Al-Andalus</p>
+    </div>
+
+    <div id="boxLoading" class="card">
+      <p class="empty-state">Memuat sesi rapat aktif...</p>
+    </div>
+
+    <div id="boxKosong" class="card hidden" style="text-align:center; padding:28px 18px;">
+      <h3 style="margin:0 0 8px;">Belum Ada Rapat Dibuka</h3>
+      <p class="muted" style="margin:0 0 16px;">Saat ini tidak ada sesi presensi rapat yang aktif atau presensi sudah ditutup oleh Admin.</p>
+      <a href="index.html" class="btn btn-soft btn-sm">← Kembali ke Portal</a>
+    </div>
+
+    <div id="boxFormRapat" class="card hidden">
+      <form id="formPresensiRapat">
+        <div class="form-group">
+          <label for="selectRapatAktif">Pilih Sesi Rapat *</label>
+          <select id="selectRapatAktif" required></select>
+        </div>
+
+        <div id="infoRapatAktif" class="rapat-meta"></div>
+
+        <div class="form-group">
+          <label for="cariNamaPelatihRapat">Cari &amp; Pilih Nama Pelatih *</label>
+          <input type="search" id="cariNamaPelatihRapat" placeholder="Ketik minimal 3 huruf nama Anda..." autocomplete="off" style="margin-bottom:8px;" />
+          <div id="hintCariPelatihRapat" class="muted hidden" style="font-size:0.8rem; margin-bottom:6px;"></div>
+          <select id="selectPelatihRapat" required>
+            <option value="">-- Memuat daftar pelatih... --</option>
+          </select>
+        </div>
+
+        <div id="wrapNamaManual" class="hidden">
+          <div class="form-group">
+            <label for="inputNamaManual">Nama Lengkap (Tamu / Pelatih Baru) *</label>
+            <input type="text" id="inputNamaManual" placeholder="Ketik nama lengkap Anda..." />
+          </div>
+          <div class="form-group">
+            <label for="inputEkskulManual">Jabatan / Cabang Ekskul</label>
+            <input type="text" id="inputEkskulManual" placeholder="Contoh: Futsal / Koordinator / Tamu" />
+          </div>
+        </div>
+
+        <div id="infoEkskulTerpilih" class="muted hidden" style="font-size:0.85rem; margin:-6px 0 14px; background:#f8fafc; padding:8px 10px; border-radius:8px; border:1px solid #e2e8f0;"></div>
+
+        <div class="form-group">
+          <label>Status Kehadiran *</label>
+          <div class="status-row">
+            <label><input type="radio" name="statusRapat" value="Hadir" checked /> Hadir</label>
+            <label><input type="radio" name="statusRapat" value="Izin" /> Izin</label>
+            <label><input type="radio" name="statusRapat" value="Sakit" /> Sakit</label>
+          </div>
+        </div>
+
+        <div id="wrapKeteranganRapat" class="form-group hidden">
+          <label for="inputKeteranganRapat">Keterangan / Alasan</label>
+          <input type="text" id="inputKeteranganRapat" placeholder="Contoh: Sedang ada agenda keluarga / kurang sehat" />
+        </div>
+
+        <div id="wrapTtdRapat" class="form-group">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <label style="margin:0;">Tanda Tangan Digital *</label>
+            <button type="button" id="btnHapusTtdRapat" class="btn btn-soft btn-sm">Ulangi TTD</button>
+          </div>
+          <div class="ttd-box">
+            <canvas id="ttdRapatCanvas"></canvas>
+            <div id="ttdRapatHint" class="ttd-hint">Goreskan tanda tangan di area ini</div>
+          </div>
+        </div>
+
+        <button type="submit" id="btnKirimPresensiRapat" class="btn btn-primary btn-block">✓ Kirim Presensi Rapat</button>
+      </form>
+    </div>
+
+    <div id="boxSuksesRapat" class="card hidden sukses-box">
+      <div style="font-size:2.4rem; margin-bottom:8px;">✅</div>
+      <h3 style="margin:0 0 6px;">Presensi Berhasil Dicatat</h3>
+      <p id="teksSuksesRapat" class="muted" style="margin:0 0 18px;"></p>
+      <div class="inline-actions" style="justify-content:center;">
+        <button type="button" id="btnIsiLagiRapat" class="btn btn-soft btn-sm">Isi untuk Pelatih Lain</button>
+        <a href="index.html" class="btn btn-primary btn-sm">Ke Portal Utama</a>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import { supabase, $, escapeHtml, showToast, SignaturePad, formatTanggalSingkatID } from './js/config.js';
+
+    const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+    let daftarRapat = [];
+    let daftarPelatih = [];
+    let sigPad = null;
+
+    function formatHariTanggalID(isoDate) {
+      if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
+      const [y, m, d] = isoDate.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      return `${HARI_ID[dt.getDay()] || ''}, ${d} ${BULAN_ID[m - 1] || ''} ${y}`;
+    }
+
+    function renderInfoRapat() {
+      const id = Number($('selectRapatAktif').value);
+      const r = daftarRapat.find((x) => x.id === id);
+      if (!r) return;
+      $('infoRapatAktif').innerHTML = `
+        <div><strong>📅 Hari/Tanggal:</strong> ${escapeHtml(formatHariTanggalID(r.tanggal))}${r.waktu ? ` &bull; ${escapeHtml(r.waktu)}` : ''}</div>
+        ${r.tempat ? `<div><strong>📍 Tempat:</strong> ${escapeHtml(r.tempat)}</div>` : ''}
+        ${r.agenda ? `<div><strong>📝 Agenda:</strong> ${escapeHtml(r.agenda)}</div>` : ''}
+      `;
+    }
+
+    function renderDropdownPelatih(keyword = '') {
+      const sel = $('selectPelatihRapat');
+      const hint = $('hintCariPelatihRapat');
+      const q = (keyword || '').trim().toLowerCase();
+      const prev = sel.value;
+
+      let list = daftarPelatih;
+      let aktif = false;
+      if (q.length >= 3) {
+        aktif = true;
+        const qNorm = q.replace(/['`]/g, '');
+        list = daftarPelatih.filter((p) => {
+          const n = (p.nama_lengkap || '').toLowerCase().replace(/['`]/g, '');
+          return n.includes(qNorm);
+        });
+      }
+
+      if (q.length > 0 && q.length < 3) {
+        hint.textContent = 'Ketik minimal 3 huruf nama Anda...';
+        hint.style.color = '#64748b';
+        hint.classList.remove('hidden');
+      } else if (aktif && list.length === 0) {
+        hint.textContent = 'Nama tidak ditemukan. Pilih opsi "Lainnya / Isi Manual" di bawah.';
+        hint.style.color = '#dc2626';
+        hint.classList.remove('hidden');
+      } else if (aktif && list.length === 1) {
+        hint.textContent = '✓ Nama ditemukan & otomatis dipilih.';
+        hint.style.color = '#0f766e';
+        hint.classList.remove('hidden');
+      } else {
+        hint.classList.add('hidden');
+      }
+
+      sel.innerHTML = '<option value="">-- Pilih Nama Pelatih --</option>' +
+        list.map((p) => `<option value="${p.id}" data-nama="${escapeHtml(p.nama_lengkap)}" data-ekskul="${escapeHtml(p.daftar_ekskul || '-')}">${escapeHtml(p.nama_lengkap)}</option>`).join('') +
+        '<option value="__MANUAL__">➕ Lainnya / Nama Belum Terdaftar (Isi Manual)</option>';
+
+      if (aktif && list.length === 1) {
+        sel.value = list[0].id;
+      } else if (prev && (prev === '__MANUAL__' || list.some((p) => p.id === prev))) {
+        sel.value = prev;
+      }
+      updatePilihanPelatihUI();
+    }
+
+    function updatePilihanPelatihUI() {
+      const sel = $('selectPelatihRapat');
+      const val = sel.value;
+      const isManual = val === '__MANUAL__';
+      $('wrapNamaManual').classList.toggle('hidden', !isManual);
+      $('inputNamaManual').required = isManual;
+
+      const info = $('infoEkskulTerpilih');
+      if (!val || isManual) {
+        info.classList.add('hidden');
+      } else {
+        const opt = sel.options[sel.selectedIndex];
+        info.innerHTML = `<strong>Cabang Ekskul:</strong> ${escapeHtml(opt?.dataset.ekskul || '-')}`;
+        info.classList.remove('hidden');
+      }
+    }
+
+    function updateStatusUI() {
+      const st = document.querySelector('input[name="statusRapat"]:checked')?.value || 'Hadir';
+      const isHadir = st === 'Hadir';
+      $('wrapTtdRapat').classList.toggle('hidden', !isHadir);
+      $('wrapKeteranganRapat').classList.toggle('hidden', isHadir);
+    }
+
+    async function init() {
+      const params = new URLSearchParams(window.location.search);
+      const targetId = Number(params.get('id'));
+
+      const [{ data: rapatData, error: errR }, { data: pelatihData }] = await Promise.all([
+        supabase.from('rapat_pelatih').select('*').eq('dibuka', true).order('tanggal', { ascending: false }).order('id', { ascending: false }),
+        supabase.rpc('daftar_pelatih_rapat')
+      ]);
+
+      $('boxLoading').classList.add('hidden');
+
+      if (errR || !rapatData || rapatData.length === 0) {
+        $('boxKosong').classList.remove('hidden');
+        return;
+      }
+
+      daftarRapat = rapatData;
+      daftarPelatih = pelatihData || [];
+
+      $('selectRapatAktif').innerHTML = daftarRapat
+        .map((r) => `<option value="${r.id}">${escapeHtml(r.judul)} (${escapeHtml(formatTanggalSingkatID(r.tanggal))})</option>`)
+        .join('');
+
+      if (targetId && daftarRapat.some((r) => r.id === targetId)) {
+        $('selectRapatAktif').value = String(targetId);
+      }
+
+      $('boxFormRapat').classList.remove('hidden');
+      sigPad = new SignaturePad($('ttdRapatCanvas'), $('ttdRapatHint'));
+
+      renderInfoRapat();
+      renderDropdownPelatih('');
+      updateStatusUI();
+
+      $('selectRapatAktif').addEventListener('change', renderInfoRapat);
+      $('cariNamaPelatihRapat').addEventListener('input', (e) => renderDropdownPelatih(e.target.value));
+      $('selectPelatihRapat').addEventListener('change', updatePilihanPelatihUI);
+      $('btnHapusTtdRapat').addEventListener('click', () => sigPad.clear());
+      document.querySelectorAll('input[name="statusRapat"]').forEach((r) => r.addEventListener('change', updateStatusUI));
+
+      $('btnIsiLagiRapat').addEventListener('click', () => {
+        $('boxSuksesRapat').classList.add('hidden');
+        $('boxFormRapat').classList.remove('hidden');
+        $('formPresensiRapat').reset();
+        if (targetId && daftarRapat.some((r) => r.id === targetId)) {
+          $('selectRapatAktif').value = String(targetId);
+        }
+        sigPad.clear();
+        renderInfoRapat();
+        renderDropdownPelatih('');
+        updateStatusUI();
+      });
+
+      $('formPresensiRapat').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const rapatId = Number($('selectRapatAktif').value);
+        const selPelatih = $('selectPelatihRapat');
+        const valPelatih = selPelatih.value;
+        const status = document.querySelector('input[name="statusRapat"]:checked')?.value || 'Hadir';
+
+        let pelatihId = null;
+        let namaPelatih = '';
+        let ekskulTeks = '-';
+
+        if (valPelatih === '__MANUAL__') {
+          namaPelatih = $('inputNamaManual').value.trim();
+          ekskulTeks = $('inputEkskulManual').value.trim() || '-';
+        } else if (valPelatih) {
+          pelatihId = valPelatih;
+          const opt = selPelatih.options[selPelatih.selectedIndex];
+          namaPelatih = opt?.dataset.nama || opt?.text || '';
+          ekskulTeks = opt?.dataset.ekskul || '-';
+        }
+
+        if (!namaPelatih) return showToast('Silakan pilih atau ketik nama Anda terlebih dahulu.');
+        if (status === 'Hadir' && !sigPad.hasSignature) {
+          return showToast('Mohon bubuhkan tanda tangan digital terlebih dahulu.');
+        }
+
+        const btn = $('btnKirimPresensiRapat');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan presensi...';
+
+        try {
+          const { error } = await supabase.rpc('kirim_presensi_rapat', {
+            p_rapat_id: rapatId,
+            p_pelatih_id: pelatihId,
+            p_nama_pelatih: namaPelatih,
+            p_ekskul_teks: ekskulTeks,
+            p_status: status,
+            p_keterangan: $('inputKeteranganRapat').value.trim() || null,
+            p_ttd_data: status === 'Hadir' ? sigPad.toDataURL() : null
+          });
+          if (error) throw error;
+
+          const rapatObj = daftarRapat.find((r) => r.id === rapatId);
+          $('teksSuksesRapat').textContent = `Terima kasih, ${namaPelatih} (${status}) telah tercatat pada "${rapatObj?.judul || 'Rapat Pelatih'}".`;
+          $('boxFormRapat').classList.add('hidden');
+          $('boxSuksesRapat').classList.remove('hidden');
+        } catch (err) {
+          alert('Gagal menyimpan presensi: ' + err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '✓ Kirim Presensi Rapat';
+        }
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
