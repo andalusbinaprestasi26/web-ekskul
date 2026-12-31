@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Portal Ekstrakurikuler &amp; Bina Prestasi — Al-Andalus</title>
   <link rel="icon" type="image/png" href="logo.png?v=1" />
-    <link rel="manifest" href="manifest.json" />
+  <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#0f766e" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -71,7 +71,6 @@
       </form>
 
       <div class="auth-footer">
-              <div class="auth-footer">
         <button type="button" id="btnInstallPwa" class="btn btn-soft btn-sm btn-block hidden" style="margin-bottom:10px;">
           📲 Pasang Aplikasi di Layar Utama HP
         </button>
@@ -127,6 +126,9 @@
       </nav>
 
       <div class="sidebar-footer">
+        <a href="rapat-admin.html" class="btn btn-soft btn-sm btn-block admin-only hidden" style="margin-bottom:8px; text-align:center;">
+          📋 Presensi Rapat Pelatih
+        </a>
         <a href="daftar.html" target="_blank" class="btn btn-soft btn-sm btn-block" style="margin-bottom:8px;">
           Buka Form Santri ↗
         </a>
@@ -452,18 +454,11 @@
 
           <div id="rekapPelatihCard" class="card admin-only hidden">
             <div class="card-head">
-                        <div id="rekapPelatihCard" class="card admin-only hidden">
-            <div class="card-head">
               <div>
                 <h2>Rekap Kehadiran Pelatih (Dasar Pengajuan Honor)</h2>
                 <p class="muted">Rekap otomatis berdasarkan periode &amp; filter yang dipilih.</p>
               </div>
               <button type="button" id="btnBukaProposalHonor" class="btn btn-primary btn-sm">📄 Buat Proposal Honor</button>
-            </div>
-              <div>
-                <h2>Rekap Kehadiran Pelatih (Dasar Pengajuan Honor)</h2>
-                <p class="muted">Rekap otomatis berdasarkan periode &amp; filter yang dipilih.</p>
-              </div>
             </div>
             <div class="table-wrap">
               <table>
@@ -493,11 +488,16 @@
                 <h2>Jadwal Kegiatan Ekstrakurikuler</h2>
                 <p class="muted">Daftar cabang ekstrakurikuler, jadwal latihan, tempat, dan pelatih.</p>
               </div>
-              <div class="inline-actions">
+              <div class="inline-actions" style="flex-wrap:wrap;">
                 <select id="filterJadwalPesantren" style="width:auto;">
                   <option value="">Semua Unit</option>
                   <option value="Putra">Putra</option>
                   <option value="Putri">Putri</option>
+                </select>
+                <select id="filterJadwalJenjang" style="width:auto;">
+                  <option value="">Semua Jenjang</option>
+                  <option value="SMP">SMP</option>
+                  <option value="SMA">SMA</option>
                 </select>
                 <button id="btnCetakJadwal0302" class="btn btn-soft btn-sm admin-only hidden">🖨️ Cetak Jadwal</button>
               </div>
@@ -525,7 +525,7 @@
 
           <!-- Panel Kelola Master Data (Khusus Admin) -->
           <div class="admin-only hidden">
-                        <div class="card">
+            <div class="card">
               <div class="card-head">
                 <div>
                   <h3>Kelola Peserta &amp; Pindah Ekskul</h3>
@@ -614,51 +614,60 @@
                 <form id="formTambahEkskul">
                   <div class="grid-2">
                     <div class="form-group">
-                      <label>Unit Pesantren</label>
+                      <label for="adminPesantrenEkskul">Unit Pesantren</label>
                       <select id="adminPesantrenEkskul">
                         <option value="Putra">Putra</option>
                         <option value="Putri">Putri</option>
                       </select>
                     </div>
                     <div class="form-group">
-                      <label>Program Ekskul</label>
-                      <input type="text" id="adminProgramEkskul" placeholder="Olahraga / Sains / Seni" />
+                      <label for="adminJenjangEkskul">Jenjang *</label>
+                      <select id="adminJenjangEkskul" required>
+                        <option value="SMP">SMP</option>
+                        <option value="SMA">SMA</option>
+                      </select>
                     </div>
-                  </div>
-                  <div class="form-group">
-                    <label>Nama Kegiatan Ekstrakurikuler *</label>
-                    <input type="text" id="adminNamaEkskul" placeholder="Contoh: Bola Voli" required />
                   </div>
                   <div class="grid-2">
                     <div class="form-group">
-                      <label>Hari Latihan</label>
+                      <label for="adminProgramEkskul">Program Ekskul</label>
+                      <input type="text" id="adminProgramEkskul" placeholder="Olahraga / Sains / Seni" />
+                    </div>
+                    <div class="form-group">
+                      <label for="adminNamaEkskul">Nama Kegiatan Ekstrakurikuler *</label>
+                      <input type="text" id="adminNamaEkskul" placeholder="Contoh: Bola Voli" required />
+                    </div>
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-group">
+                      <label for="adminHariEkskul">Hari Latihan</label>
                       <input type="text" id="adminHariEkskul" placeholder="Contoh: Rabu" />
                     </div>
                     <div class="form-group">
-                      <label>Waktu</label>
+                      <label for="adminJamEkskul">Waktu</label>
                       <input type="text" id="adminJamEkskul" placeholder="15.30 - 17.00" />
                     </div>
                   </div>
                   <div class="grid-2">
                     <div class="form-group">
-                      <label>Target Kelas</label>
-                      <input type="text" id="adminKelasEkskul" placeholder="VII - XII" />
+                      <label for="adminKelasEkskul">Target Kelas</label>
+                      <input type="text" id="adminKelasEkskul" placeholder="VII - IX atau X - XII" />
                     </div>
                     <div class="form-group">
-                      <label>Tempat</label>
+                      <label for="adminLokasiEkskul">Tempat</label>
                       <input type="text" id="adminLokasiEkskul" placeholder="Lapangan Utama" />
                     </div>
                   </div>
                   <div class="grid-2">
                     <div class="form-group">
-                      <label>Semester</label>
+                      <label for="adminSemesterEkskul">Semester</label>
                       <select id="adminSemesterEkskul">
                         <option value="Ganjil">Ganjil</option>
                         <option value="Genap">Genap</option>
                       </select>
                     </div>
                     <div class="form-group">
-                      <label>Tahun Pelajaran</label>
+                      <label for="adminTahunEkskul">Tahun Pelajaran</label>
                       <input type="text" id="adminTahunEkskul" value="2026/2027" />
                     </div>
                   </div>
@@ -676,7 +685,7 @@
                     <select id="adminPilihPelatih" required></select>
                   </div>
                   <div class="form-group">
-                    <label>Pilih Cabang Ekskul</label>
+                    <label for="adminPilihEkskulPelatih">Pilih Cabang Ekskul</label>
                     <select id="adminPilihEkskulPelatih" required></select>
                   </div>
                   <button type="submit" class="btn btn-primary btn-block">Simpan Penugasan Pelatih</button>
@@ -688,11 +697,11 @@
                 <h3>Daftarkan Santri ke Ekskul</h3>
                 <form id="formTambahAnggota">
                   <div class="form-group">
-                    <label>Pilih Santri</label>
+                    <label for="adminPilihSiswa">Pilih Santri</label>
                     <select id="adminPilihSiswa" required></select>
                   </div>
                   <div class="form-group">
-                    <label>Pilih Cabang Ekskul</label>
+                    <label for="adminPilihEkskulSiswa">Pilih Cabang Ekskul</label>
                     <select id="adminPilihEkskulSiswa" required></select>
                   </div>
                   <button type="submit" class="btn btn-soft btn-block">Tambahkan ke Daftar Peserta</button>
@@ -705,15 +714,15 @@
                 <h3>Tambah Santri Satuan</h3>
                 <form id="formTambahSiswa">
                   <div class="form-group">
-                    <label>NIS (Opsional)</label>
+                    <label for="adminNisSiswa">NIS (Opsional)</label>
                     <input type="text" id="adminNisSiswa" placeholder="Contoh: 2026001" />
                   </div>
                   <div class="form-group">
-                    <label>Nama Lengkap Santri *</label>
+                    <label for="adminNamaSiswa">Nama Lengkap Santri *</label>
                     <input type="text" id="adminNamaSiswa" required />
                   </div>
                   <div class="form-group">
-                    <label>Kelas *</label>
+                    <label for="adminKelasSiswa">Kelas *</label>
                     <input type="text" id="adminKelasSiswa" placeholder="Contoh: X-A" required />
                   </div>
                   <button type="submit" class="btn btn-primary btn-block">Simpan Data Santri</button>
@@ -723,7 +732,7 @@
               <div class="card">
                 <h3>Import Massal Santri dari Excel (.xlsx / .csv)</h3>
                 <p class="muted" style="margin-bottom:12px;">
-                  Siapkan file Excel dengan judul kolom: <strong>NIS</strong>, <strong>Nama</strong>, <strong>Kelas</strong>, dan opsional <strong>Ekskul</strong> (harus sesuai nama ekskul).
+                  Siapkan file Excel dengan judul kolom: <strong>NIS</strong>, <strong>Nama</strong>, <strong>Kelas</strong>, dan opsional <strong>Ekskul</strong> (otomatis cocokkan SMP/SMA dari kelas).
                 </p>
                 <div class="form-group">
                   <input type="file" id="inputImportExcel" accept=".xlsx,.xls,.csv" />
@@ -740,55 +749,49 @@
 
         <!-- ==================== VIEW 5: PENDAFTARAN & ANGKET MINAT (ADMIN) ==================== -->
         <section id="viewPendaftaran" class="view-section hidden admin-only">
-                      <div class="card">
-              <div class="card-head">
-                <div>
-                  <h2 style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span>Daftar Pendaftar Santri</span>
-                    <span id="ringkasanPendaftar" class="badge badge-disetujui">0 Pendaftar</span>
-                  </h2>
-                  <p class="muted">Khusus Admin — lihat list ringkas pendaftar, saring per ekskul, ekspor Excel, atau buka mode kartu untuk cek tanda tangan.</p>
-                </div>
-                <div class="inline-actions" style="flex-wrap:wrap;">
-                  <button type="button" id="btnModeListDaftar" class="btn btn-primary btn-sm">📋 List Ringkas</button>
-                  <button type="button" id="btnModeKartuDaftar" class="btn btn-soft btn-sm">🗂️ Mode Kartu</button>
-                  <button type="button" id="btnExportPendaftarExcel" class="btn btn-success btn-sm">📥 Excel</button>
-                  <button type="button" id="btnSetujuiSemuaDaftar" class="btn btn-success btn-sm hidden">✓ Setujui Semua</button>
-                  <button type="button" id="btnMuatPendaftaran" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
-                </div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span>Daftar Pendaftar Santri</span>
+                  <span id="ringkasanPendaftar" class="badge badge-disetujui">0 Pendaftar</span>
+                </h2>
+                <p class="muted">Khusus Admin — lihat list ringkas pendaftar, saring per ekskul, ekspor Excel, atau buka mode kartu untuk cek tanda tangan.</p>
               </div>
-
-              <div class="grid-3" style="margin-bottom:12px;">
-                <div class="form-group mb-0">
-                  <label for="filterStatusDaftar">Status Pendaftaran</label>
-                  <select id="filterStatusDaftar">
-                    <option value="">Semua Status</option>
-                    <option value="menunggu" selected>Menunggu Persetujuan</option>
-                    <option value="disetujui">Disetujui</option>
-                    <option value="ditolak">Ditolak</option>
-                  </select>
-                </div>
-                <div class="form-group mb-0">
-                  <label for="filterEkskulDaftar">Filter Cabang Ekskul</label>
-                  <select id="filterEkskulDaftar">
-                    <option value="">Semua Ekskul</option>
-                  </select>
-                </div>
-                <div class="form-group mb-0">
-                  <label for="cariPendaftar">Cari Nama / Kelas / NIS</label>
-                  <input type="search" id="cariPendaftar" placeholder="Ketik nama santri atau kelas..." autocomplete="off" />
-                </div>
-              </div>
-
-              <div id="rekapEkskulPendaftar" class="meta-chips" style="margin-bottom:12px;"></div>
-
-              <div id="daftarPendaftaranList" class="stack-gap">
-                <p class="empty-state">Memuat data pendaftaran...</p>
+              <div class="inline-actions" style="flex-wrap:wrap;">
+                <button type="button" id="btnModeListDaftar" class="btn btn-primary btn-sm">📋 List Ringkas</button>
+                <button type="button" id="btnModeKartuDaftar" class="btn btn-soft btn-sm">🗂️ Mode Kartu</button>
+                <button type="button" id="btnExportPendaftarExcel" class="btn btn-success btn-sm">📥 Excel</button>
+                <button type="button" id="btnSetujuiSemuaDaftar" class="btn btn-success btn-sm hidden">✓ Setujui Semua</button>
+                <button type="button" id="btnMuatPendaftaran" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
               </div>
             </div>
 
+            <div class="grid-3" style="margin-bottom:12px;">
+              <div class="form-group mb-0">
+                <label for="filterStatusDaftar">Status Pendaftaran</label>
+                <select id="filterStatusDaftar">
+                  <option value="">Semua Status</option>
+                  <option value="menunggu" selected>Menunggu Persetujuan</option>
+                  <option value="disetujui">Disetujui</option>
+                  <option value="ditolak">Ditolak</option>
+                </select>
+              </div>
+              <div class="form-group mb-0">
+                <label for="filterEkskulDaftar">Filter Cabang Ekskul</label>
+                <select id="filterEkskulDaftar">
+                  <option value="">Semua Ekskul</option>
+                </select>
+              </div>
+              <div class="form-group mb-0">
+                <label for="cariPendaftar">Cari Nama / Kelas / NIS</label>
+                <input type="search" id="cariPendaftar" placeholder="Ketik nama santri atau kelas..." autocomplete="off" />
+              </div>
+            </div>
 
-            <div id="daftarPendaftaranList" class="riwayat-grid">
+            <div id="rekapEkskulPendaftar" class="meta-chips" style="margin-bottom:12px;"></div>
+
+            <div id="daftarPendaftaranList" class="stack-gap">
               <p class="empty-state">Memuat data pendaftaran...</p>
             </div>
           </div>
@@ -1034,7 +1037,7 @@
         <div class="card-head" style="margin-bottom:14px;">
           <div>
             <h3 style="margin:0;">✏️ Edit Jadwal Ekstrakurikuler</h3>
-            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Atur hari, waktu, tempat/lapangan, kelas, dan detail ekskul.</p>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Atur hari, waktu, tempat/lapangan, jenjang, kelas, dan detail ekskul.</p>
           </div>
           <button type="button" id="btnTutupModalEditJadwal" class="icon-btn" aria-label="Tutup">✕</button>
         </div>
@@ -1071,11 +1074,11 @@
             </div>
             <div class="form-group">
               <label for="editKelasEkskul">Target Kelas</label>
-              <input type="text" id="editKelasEkskul" placeholder="Contoh: VII - XII / X - XII" />
+              <input type="text" id="editKelasEkskul" placeholder="Contoh: VII - IX / X - XII" />
             </div>
           </div>
 
-          <div class="grid-3">
+          <div class="grid-2">
             <div class="form-group">
               <label for="editPesantrenEkskul">Unit</label>
               <select id="editPesantrenEkskul">
@@ -1083,6 +1086,16 @@
                 <option value="Putri">Putri</option>
               </select>
             </div>
+            <div class="form-group">
+              <label for="editJenjangEkskul">Jenjang *</label>
+              <select id="editJenjangEkskul" required>
+                <option value="SMP">SMP</option>
+                <option value="SMA">SMA</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
             <div class="form-group">
               <label for="editSemesterEkskul">Semester</label>
               <select id="editSemesterEkskul">
@@ -1104,6 +1117,7 @@
       </div>
     </div>
   </div>
+
   <!-- ==================== MODAL PINDAH EKSKUL (ADMIN) ==================== -->
   <div id="modalPindahEkskul" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
     <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
@@ -1184,6 +1198,7 @@
       </div>
     </div>
   </div>
+
   <!-- ==================== MODAL PROPOSAL HONOR BULANAN (ADMIN) ==================== -->
   <div id="modalProposalHonor" class="hidden" style="position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;">
     <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
@@ -1308,7 +1323,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="js/main.js"></script>
-    <script>
+  <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
