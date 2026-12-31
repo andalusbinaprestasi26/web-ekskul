@@ -18,6 +18,7 @@
     .ttd-mini { height: 34px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid #e2e8f0; border-radius: 4px; padding: 2px; }
     .foto-mini { width: 52px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid #cbd5e1; cursor: pointer; display: block; }
     .sign-config { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+    .drive-result { background: #f0fdf4; border: 1px solid #86efac; color: #166534; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.88rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
     .modal-foto-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, 0.78); display: flex; align-items: center; justify-content: center; padding: 16px; }
     .modal-foto-card { background: #fff; border-radius: 12px; max-width: 680px; width: 100%; padding: 14px; }
     .modal-foto-card img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; background: #0f172a; display: block; }
@@ -41,7 +42,7 @@
           <img src="logo.png" alt="Logo" style="width:42px; height:42px; object-fit:contain;" onerror="this.style.display='none'" />
           <div>
             <h2 style="margin:0;">Presensi Rapat Pelatih</h2>
-            <p class="muted" style="margin:2px 0 0; font-size:0.86rem;">Kelola sesi rapat, pantau foto live + GPS &amp; TTD, lalu cetak format resmi AIS-FRM-SEK.01.01.</p>
+            <p class="muted" style="margin:2px 0 0; font-size:0.86rem;">Kelola sesi rapat, pantau foto live + GPS &amp; TTD, lalu simpan PDF resmi AIS-FRM-SEK.01.01 langsung ke Google Drive.</p>
           </div>
         </div>
         <div class="inline-actions">
@@ -87,7 +88,7 @@
         <div class="card-head">
           <div>
             <h3 style="margin:0;">Monitoring &amp; Cetak Daftar Hadir (AIS-FRM-SEK.01.01)</h3>
-            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Format cetak mengikuti dokumen resmi AIS-FRM-SEK.01.01 + opsional lampiran foto kehadiran berstempel GPS.</p>
+            <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Mengisi file template asli AIS-FRM-SEK.01.01 di Google Drive dan menyimpan arsip PDF di folder <code>Arsip Formulir / Form_SEK.01.01</code>.</p>
           </div>
           <button type="button" id="btnMuatUlangRapat" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
         </div>
@@ -102,7 +103,7 @@
           <div class="inline-actions" style="flex-wrap:wrap;">
             <button type="button" id="btnSalinLinkRapat" class="btn btn-primary btn-sm">📋 Salin Link &amp; Pesan WA</button>
             <button type="button" id="btnToggleStatusRapat" class="btn btn-soft btn-sm">🔒 Tutup Presensi</button>
-            <button type="button" id="btnCetakDaftarHadir" class="btn btn-soft btn-sm">🖨️ Cetak Form SEK.01.01 (PDF)</button>
+            <button type="button" id="btnCetakDriveSEK0101" class="btn btn-primary btn-sm">🖨️ Cetak SEK.01.01 (Drive PDF)</button>
             <button type="button" id="btnExportExcelRapat" class="btn btn-success btn-sm">📥 Excel</button>
             <button type="button" id="btnHapusSesiRapat" class="btn btn-danger btn-sm">🗑️ Hapus</button>
           </div>
@@ -110,9 +111,17 @@
 
         <div id="infoSesiAdmin" class="muted" style="font-size:0.86rem; margin-bottom:12px;"></div>
 
+        <div id="boxHasilDrivePdf" class="drive-result hidden">
+          <div>
+            <strong>✅ PDF AIS-FRM-SEK.01.01 tersimpan di Google Drive!</strong>
+            <div id="teksHasilDrivePdf" style="font-size:0.8rem; margin-top:2px;"></div>
+          </div>
+          <a id="linkHasilDrivePdf" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">📄 Buka PDF di Drive ↗</a>
+        </div>
+
         <!-- Pengaturan Cetak Form AIS-FRM-SEK.01.01 -->
         <div class="sign-config">
-          <div class="muted" style="font-size:0.8rem; font-weight:700; margin-bottom:8px;">Pengaturan Cetak Form AIS-FRM-SEK.01.01 (Tersimpan Otomatis)</div>
+          <div class="muted" style="font-size:0.8rem; font-weight:700; margin-bottom:8px;">Pengaturan Pengesahan Form AIS-FRM-SEK.01.01 (Tersimpan Otomatis)</div>
           <div class="grid-2" style="margin-bottom:10px;">
             <div class="form-group mb-0">
               <label for="inDisiapkanNama" style="font-size:0.82rem;">Disiapkan (Nama / Jabatan)</label>
@@ -125,7 +134,7 @@
           </div>
           <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.84rem; font-weight:600; cursor:pointer;">
             <input type="checkbox" id="chkLampiranFoto" checked style="width:auto;" />
-            Sertakan Halaman Lampiran Dokumentasi Foto Kehadiran saat cetak PDF
+            Sertakan Halaman Lampiran Dokumentasi Foto Kehadiran di dalam PDF Drive
           </label>
         </div>
 
@@ -200,7 +209,13 @@
   <div id="toast" class="toast hidden"></div>
 
   <script type="module">
-    import { supabase, $, escapeHtml, showToast, getTodayISO, formatTanggalSingkatID } from './js/config.js';
+    import * as cfg from './js/config.js';
+    const { supabase, $, escapeHtml, showToast, getTodayISO, formatTanggalSingkatID } = cfg;
+
+    // Ambil URL Google Apps Script otomatis dari js/config.js (sama seperti form 03.01 - 03.08)
+    const GAS_WEBAPP_URL = Object.values(cfg).find(
+      (v) => typeof v === 'string' && v.includes('script.google.com/macros/s/')
+    ) || '';
 
     const SIGN_STORAGE_KEY = 'binpres_rapat_sign_v1';
     const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -385,6 +400,7 @@
 
     async function muatPresensiSesiAktif() {
       const rapat = getRapatTerpilih();
+      $('boxHasilDrivePdf')?.classList.add('hidden');
       if (!rapat) {
         presensiAktif = [];
         renderKontenRapat();
@@ -428,419 +444,111 @@
       await muatPresensiSesiAktif();
     }
 
-    function cetakPdfDaftarHadir() {
+    async function cetakKeDriveSEK0101() {
       const rapat = getRapatTerpilih();
       if (!rapat) return showToast('Pilih sesi rapat terlebih dahulu.');
+
+      if (!GAS_WEBAPP_URL) {
+        return alert('URL Google Apps Script tidak ditemukan di js/config.js. Pastikan URL Web App sudah terpasang di js/config.js.');
+      }
 
       simpanPengaturanTTD();
       const disiapkanNama = $('inDisiapkanNama')?.value.trim() || '';
       const diperiksaNama = $('inDiperiksaNama')?.value.trim() || '';
-      const sertakanLampiranFoto = $('chkLampiranFoto')?.checked !== false;
+      const sertakanFoto = $('chkLampiranFoto')?.checked !== false;
 
-      const logoUrl = `${window.location.origin}/logo.png`;
-      const acaraAgenda = rapat.agenda ? `${rapat.judul} — ${rapat.agenda}` : rapat.judul;
-      const hariTanggal = formatHariTanggalID(rapat.tanggal);
-      const pukul = rapat.waktu || '-';
-      const tempat = rapat.tempat || '-';
+      const btn = $('btnCetakDriveSEK0101');
+      const teksAsli = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ Membuat PDF di Drive...';
 
-      const ROWS_PER_PAGE = 13;
-      const daftarPages = Math.max(1, Math.ceil(presensiAktif.length / ROWS_PER_PAGE));
-
-      const pesertaDenganFoto = sertakanLampiranFoto
-        ? presensiAktif.filter((p) => p.foto_data && p.foto_data.startsWith('data:image/'))
-        : [];
-      const FOTOS_PER_PAGE = 9;
-      const fotoPages = pesertaDenganFoto.length > 0
-        ? Math.ceil(pesertaDenganFoto.length / FOTOS_PER_PAGE)
-        : 0;
-
-      const totalPages = daftarPages + fotoPages;
-
-      function buildHeader(pageNum, judulDokumen = 'DAFTAR HADIR KEGIATAN') {
-        return `
-          <table class="iso-header">
-            <colgroup>
-              <col style="width:24%;" />
-              <col style="width:26.6%;" />
-              <col style="width:23.8%;" />
-              <col style="width:25.6%;" />
-            </colgroup>
-            <tr class="iso-top">
-              <td class="iso-logo-cell">
-                <img src="${escapeHtml(logoUrl)}" alt="Logo Al-Andalus" onerror="this.style.display='none'" />
-              </td>
-              <td colspan="3" class="iso-title-cell">
-                <div class="iso-inst">PESANTREN ISLAM INTERNASIONAL AL-ANDALUS</div>
-                <div class="iso-sub">Dokumen Informasi &ndash; Form (FRM)</div>
-                <div class="iso-main">${escapeHtml(judulDokumen)}</div>
-              </td>
-            </tr>
-            <tr class="iso-meta">
-              <td>Kode : AIS-FRM-SEK.01.01</td>
-              <td>Terbit/Revisi : <strong>A/0</strong></td>
-              <td>Tanggal Terbit : <span style="color:#ff0000;">01 Juli 2024</span></td>
-              <td>Halaman : <strong>${pageNum} dari ${totalPages}</strong></td>
-            </tr>
-          </table>
-        `;
-      }
-
-      function buildMetaTable() {
-        return `
-          <table class="meta-box">
-            <colgroup>
-              <col style="width:23.4%;" />
-              <col style="width:76.6%;" />
-            </colgroup>
-            <tr><td class="meta-lbl">Acara/Agenda</td><td>${escapeHtml(acaraAgenda)}</td></tr>
-            <tr><td class="meta-lbl">Tempat</td><td>${escapeHtml(tempat)}</td></tr>
-            <tr><td class="meta-lbl">Hari/Tanggal</td><td>${escapeHtml(hariTanggal)}</td></tr>
-            <tr><td class="meta-lbl">Pukul</td><td>${escapeHtml(pukul)}</td></tr>
-          </table>
-        `;
-      }
-
-      let pagesHtml = '';
-
-      for (let page = 1; page <= daftarPages; page++) {
-        const startIdx = (page - 1) * ROWS_PER_PAGE;
-        let rowsHtml = '';
-
-        for (let offset = 0; offset < ROWS_PER_PAGE; offset++) {
-          const globalIdx = startIdx + offset;
-          const p = presensiAktif[globalIdx];
-
-          if (p) {
-            const jabatan = formatJabatan(p.ekskul_teks);
-            let ttdCell = '';
-            if (p.ttd_data && p.ttd_data.startsWith('data:image/')) {
-              ttdCell = `<img src="${p.ttd_data}" class="ttd-img" alt="TTD" />`;
-            } else if (p.status !== 'Hadir') {
-              ttdCell = `<span class="st-note">${escapeHtml(p.status)}${p.keterangan ? ` (${escapeHtml(p.keterangan)})` : ''}</span>`;
-            } else {
-              ttdCell = `<span class="st-note">Hadir (Manual)</span>`;
-            }
-
-            const waktuCell = p.status === 'Hadir'
-              ? escapeHtml(formatJamWIB(p.waktu_hadir))
-              : `${escapeHtml(formatJamWIB(p.waktu_hadir))} (${escapeHtml(p.status)})`;
-
-            rowsHtml += `
-              <tr>
-                <td class="tc">${globalIdx + 1}</td>
-                <td>${escapeHtml(p.nama_pelatih)}</td>
-                <td>${escapeHtml(jabatan)}</td>
-                <td class="tc ttd-td">${ttdCell}</td>
-                <td class="tc">${waktuCell}</td>
-              </tr>
-            `;
-          } else {
-            rowsHtml += `
-              <tr>
-                <td class="tc">&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td class="tc">&nbsp;</td>
-                <td class="tc">&nbsp;</td>
-              </tr>
-            `;
-          }
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) {
+          throw new Error('Sesi login tidak ditemukan. Silakan login ulang sebagai Admin.');
         }
 
-        const signBlock = page === daftarPages ? `
-          <table class="sign-table">
-            <colgroup>
-              <col style="width:34%;" />
-              <col style="width:34.6%;" />
-              <col style="width:31.4%;" />
-            </colgroup>
-            <tr>
-              <td class="sign-head">Disiapkan</td>
-              <td rowspan="3" class="sign-mid">&nbsp;</td>
-              <td class="sign-head">Diperiksa/Diketahui</td>
-            </tr>
-            <tr>
-              <td class="sign-space">&nbsp;</td>
-              <td class="sign-space">&nbsp;</td>
-            </tr>
-            <tr>
-              <td class="sign-name">${escapeHtml(disiapkanNama) || '&nbsp;'}</td>
-              <td class="sign-name">${escapeHtml(diperiksaNama) || '&nbsp;'}</td>
-            </tr>
-          </table>
-        ` : '';
+        const acaraAgenda = rapat.agenda ? `${rapat.judul} — ${rapat.agenda}` : rapat.judul;
+        const hariTanggal = formatHariTanggalID(rapat.tanggal);
+        const pukul = rapat.waktu || '-';
+        const tempat = rapat.tempat || '-';
+        const judulSafe = (rapat.judul || 'Rapat').replace(/[^\w\s-]/g, '').trim().slice(0, 45);
+        const namaFile = `AIS-FRM-SEK.01.01_${rapat.tanggal || getTodayISO()}_${judulSafe}`;
 
-        const hasNext = page < totalPages;
-        pagesHtml += `
-          <section class="sheet${hasNext ? ' page-break' : ''}">
-            ${buildHeader(page, 'DAFTAR HADIR KEGIATAN')}
-            ${buildMetaTable()}
-            <table class="absen-table">
-              <colgroup>
-                <col style="width:4.9%;" />
-                <col style="width:30.4%;" />
-                <col style="width:23.5%;" />
-                <col style="width:20.6%;" />
-                <col style="width:20.6%;" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>NO</th>
-                  <th>NAMA</th>
-                  <th>JABATAN</th>
-                  <th class="th-normal">TANDA TANGAN</th>
-                  <th class="th-normal">WAKTU HADIR</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-            ${signBlock}
-          </section>
-        `;
+        const tableRows = presensiAktif.map((p, idx) => {
+          const jabatan = formatJabatan(p.ekskul_teks);
+          let kolTtd = '-';
+          if (p.ttd_data && p.ttd_data.startsWith('data:image/')) {
+            kolTtd = p.ttd_data;
+          } else if (p.status !== 'Hadir') {
+            kolTtd = p.keterangan ? `${p.status} (${p.keterangan})` : p.status;
+          } else {
+            kolTtd = 'Hadir (Manual)';
+          }
+
+          const waktu = p.status === 'Hadir'
+            ? formatJamWIB(p.waktu_hadir)
+            : `${formatJamWIB(p.waktu_hadir)} (${p.status})`;
+
+          return [String(idx + 1), p.nama_pelatih || '-', jabatan, kolTtd, waktu];
+        });
+
+        const photoAttachments = sertakanFoto
+          ? presensiAktif
+              .filter((p) => p.foto_data && p.foto_data.startsWith('data:image/'))
+              .map((p) => {
+                const lok = p.lokasi_teks ? ` • ${p.lokasi_teks.split(',').slice(0, 2).join(',')}` : '';
+                return {
+                  dataUrl: p.foto_data,
+                  caption: `${p.nama_pelatih} — ${formatJamWIB(p.waktu_hadir)}${lok}`
+                };
+              })
+          : [];
+
+        const payload = {
+          action: 'generate_doc',
+          accessToken: session.access_token,
+          kodeForm: 'SEK.01.01',
+          namaFile,
+          tableHint: 'TANDA TANGAN',
+          startRowIndex: 1,
+          colAlignments: ['center', 'left', 'left', 'center', 'center'],
+          fields: {
+            ACARA: acaraAgenda,
+            TEMPAT: tempat,
+            HARI_TANGGAL: hariTanggal,
+            PUKUL: pukul,
+            DISIAPKAN: disiapkanNama,
+            DIPERIKSA: diperiksaNama
+          },
+          tableRows,
+          photoSubtitle: `${acaraAgenda} | ${hariTanggal}`,
+          photoAttachments
+        };
+
+        const res = await fetch(GAS_WEBAPP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        const hasil = await res.json();
+        if (hasil.status !== 'success' || !hasil.pdfUrl) {
+          throw new Error(hasil.message || 'Gagal menghasilkan PDF di Google Drive.');
+        }
+
+        $('teksHasilDrivePdf').textContent = `File: ${namaFile}.pdf (Folder: Arsip Formulir / Form_SEK.01.01)`;
+        $('linkHasilDrivePdf').href = hasil.pdfUrl;
+        $('boxHasilDrivePdf').classList.remove('hidden');
+
+        showToast('PDF AIS-FRM-SEK.01.01 berhasil disimpan ke Google Drive!');
+        window.open(hasil.pdfUrl, '_blank', 'noopener');
+      } catch (err) {
+        alert('Gagal membuat PDF di Drive:\n' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = teksAsli;
       }
-
-      for (let fp = 0; fp < fotoPages; fp++) {
-        const pageNum = daftarPages + fp + 1;
-        const slice = pesertaDenganFoto.slice(fp * FOTOS_PER_PAGE, (fp + 1) * FOTOS_PER_PAGE);
-        const cardsHtml = slice.map((p) => {
-          const lokRingkas = p.lokasi_teks ? ` • ${p.lokasi_teks.split(',').slice(0, 2).join(',')}` : '';
-          return `
-            <div class="foto-card">
-              <div class="foto-img-wrap">
-                <img src="${p.foto_data}" alt="${escapeHtml(p.nama_pelatih)}" />
-              </div>
-              <div class="foto-cap">
-                <div class="foto-cap-nama">${escapeHtml(p.nama_pelatih)}</div>
-                <div class="foto-cap-sub">${escapeHtml(formatJabatan(p.ekskul_teks))} &bull; ${escapeHtml(formatJamWIB(p.waktu_hadir))}${escapeHtml(lokRingkas)}</div>
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        const hasNext = pageNum < totalPages;
-        pagesHtml += `
-          <section class="sheet${hasNext ? ' page-break' : ''}">
-            ${buildHeader(pageNum, 'LAMPIRAN DOKUMENTASI KEHADIRAN')}
-            <div class="lamp-info">
-              <strong>Acara/Agenda:</strong> ${escapeHtml(acaraAgenda)} &nbsp;|&nbsp; <strong>Hari/Tanggal:</strong> ${escapeHtml(hariTanggal)}
-            </div>
-            <div class="foto-grid">${cardsHtml}</div>
-          </section>
-        `;
-      }
-
-      const html = `<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <title>AIS-FRM-SEK.01.01 - ${escapeHtml(rapat.judul)}</title>
-  <style>
-    @page { size: A4 portrait; margin: 15mm 20mm 15mm 20mm; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: Calibri, 'Segoe UI', Arial, sans-serif;
-      font-size: 9.5pt;
-      color: #000;
-      margin: 0;
-      background: #fff;
-    }
-    .no-print {
-      background: #0f766e;
-      color: #fff;
-      padding: 10px 16px;
-      font-family: system-ui, sans-serif;
-      font-size: 13px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin: 10px 20mm 12px;
-      border-radius: 6px;
-    }
-    .no-print button {
-      background: #fff;
-      color: #0f766e;
-      border: none;
-      padding: 6px 14px;
-      border-radius: 6px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    @media print {
-      .no-print { display: none !important; }
-      body { margin: 0; }
-      .sheet { padding: 0 !important; }
-    }
-    .sheet { padding: 4px 20mm 18px; }
-    .page-break { page-break-after: always; }
-
-    .iso-header {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      margin-bottom: 12px;
-    }
-    .iso-header td {
-      border: 1px solid #000;
-      vertical-align: middle;
-    }
-    .iso-logo-cell {
-      text-align: center;
-      padding: 5px;
-      height: 76px;
-    }
-    .iso-logo-cell img {
-      max-height: 64px;
-      max-width: 100%;
-      object-fit: contain;
-    }
-    .iso-title-cell {
-      text-align: center;
-      padding: 6px 8px;
-      line-height: 1.28;
-    }
-    .iso-inst { font-size: 10pt; font-weight: 700; }
-    .iso-sub { font-size: 10pt; font-weight: 700; margin-top: 2px; }
-    .iso-main { font-size: 14pt; font-weight: 700; margin-top: 3px; letter-spacing: 0.2px; }
-    .iso-meta td {
-      font-size: 8pt;
-      text-align: center;
-      padding: 3px 4px;
-      height: 24px;
-    }
-
-    .meta-box {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      margin-bottom: 12px;
-    }
-    .meta-box td {
-      border: 1px solid #000;
-      padding: 3px 7px;
-      font-size: 9pt;
-      height: 23px;
-      vertical-align: middle;
-    }
-    .meta-lbl { font-weight: 700; }
-
-    .absen-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      margin-bottom: 16px;
-    }
-    .absen-table th, .absen-table td {
-      border: 1px solid #000;
-      padding: 3px 6px;
-      vertical-align: middle;
-    }
-    .absen-table thead th {
-      font-size: 8pt;
-      font-weight: 700;
-      text-align: center;
-      height: 28px;
-      background: #fff;
-    }
-    .absen-table thead th.th-normal {
-      font-weight: 400;
-    }
-    .absen-table tbody td {
-      font-size: 9pt;
-      height: 36px;
-    }
-    .tc { text-align: center; }
-    .ttd-td { padding: 2px 4px !important; }
-    .ttd-img {
-      max-height: 30px;
-      max-width: 106px;
-      object-fit: contain;
-      display: block;
-      margin: 0 auto;
-    }
-    .st-note { font-size: 7.8pt; color: #334155; font-style: italic; }
-
-    .sign-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      page-break-inside: avoid;
-    }
-    .sign-table td {
-      border: 1px solid #000;
-      text-align: center;
-      vertical-align: middle;
-    }
-    .sign-head {
-      font-size: 9.5pt;
-      font-weight: 700;
-      height: 24px;
-      padding: 3px 6px;
-    }
-    .sign-space { height: 52px; }
-    .sign-name {
-      font-size: 9pt;
-      font-weight: 600;
-      height: 24px;
-      padding: 3px 6px;
-    }
-    .sign-mid { background: #fff; }
-
-    .lamp-info {
-      border: 1px solid #000;
-      padding: 5px 8px;
-      font-size: 8.8pt;
-      margin-bottom: 12px;
-    }
-    .foto-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-    }
-    .foto-card {
-      border: 1px solid #000;
-      display: flex;
-      flex-direction: column;
-      page-break-inside: avoid;
-    }
-    .foto-img-wrap {
-      height: 155px;
-      background: #f1f5f9;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-    }
-    .foto-img-wrap img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-    .foto-cap {
-      border-top: 1px solid #000;
-      padding: 4px 6px;
-      text-align: center;
-      line-height: 1.25;
-    }
-    .foto-cap-nama { font-size: 8.5pt; font-weight: 700; }
-    .foto-cap-sub { font-size: 7.2pt; color: #334155; margin-top: 1px; }
-  </style>
-</head>
-<body>
-  <div class="no-print">
-    <span>Pratinjau Resmi <strong>AIS-FRM-SEK.01.01</strong> — pilih <strong>Save as PDF</strong> pada dialog cetak (nonaktifkan <em>Headers and footers</em> di pengaturan cetak Chrome).</span>
-    <button type="button" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
-  </div>
-  ${pagesHtml}
-  <script>window.addEventListener('load', () => setTimeout(() => window.print(), 350));<\/script>
-</body>
-</html>`;
-
-      const w = window.open('', '_blank');
-      if (!w) return alert('Izinkan pop-up browser untuk mencetak PDF.');
-      w.document.open();
-      w.document.write(html);
-      w.document.close();
     }
 
     function exportExcelRapat() {
@@ -1004,7 +712,7 @@
         await muatDaftarRapat();
       });
 
-      $('btnCetakDaftarHadir').addEventListener('click', cetakPdfDaftarHadir);
+      $('btnCetakDriveSEK0101').addEventListener('click', cetakKeDriveSEK0101);
       $('btnExportExcelRapat').addEventListener('click', exportExcelRapat);
 
       $('tbodySudahPresensi').addEventListener('click', async (e) => {
