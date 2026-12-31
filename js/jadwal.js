@@ -20,6 +20,7 @@ function bukaModalEditJadwal(item) {
   $('editLokasiEkskul').value = item.lokasi || '';
   $('editKelasEkskul').value = item.target_kelas || '';
   $('editPesantrenEkskul').value = item.pesantren || 'Putra';
+  if ($('editJenjangEkskul')) $('editJenjangEkskul').value = item.jenjang || 'SMA';
   $('editSemesterEkskul').value = item.semester || 'Ganjil';
   $('editTahunEkskul').value = item.tahun_ajaran || '2026/2027';
   $('modalEditJadwal').classList.remove('hidden');
@@ -255,7 +256,8 @@ export async function muatPesertaEkskul() {
 }
 
 export async function muatJadwal() {
-  const filterUnit = $('filterJadwalPesantren').value;
+  const filterUnit = $('filterJadwalPesantren')?.value || '';
+  const filterJenjang = $('filterJadwalJenjang')?.value || '';
   const tbody = $('tabelJadwalBody');
   tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Memuat jadwal...</td></tr>';
 
@@ -270,6 +272,7 @@ export async function muatJadwal() {
     .order('nama_ekskul');
 
   if (filterUnit) query = query.eq('pesantren', filterUnit);
+  if (filterJenjang) query = query.eq('jenjang', filterJenjang);
 
   const { data, error } = await query;
   if (error) {
@@ -328,12 +331,22 @@ export async function muatJadwal() {
       `;
     }
 
+    const badgeJenjangColor = e.jenjang === 'SMP'
+      ? 'background:#e0f2fe; color:#075985; border:1px solid #bae6fd;'
+      : 'background:#dcfce7; color:#166534; border:1px solid #bbf7d0;';
+
     return `
       <tr>
         <td>${i + 1}</td>
         <td>${escapeHtml(e.hari_latihan || '-')}</td>
         <td>${escapeHtml(e.program_eskul || '-')}</td>
-        <td><strong>${escapeHtml(e.nama_ekskul)}</strong><div class="muted">${escapeHtml(e.pesantren || 'Putra')}</div></td>
+        <td>
+          <strong>${escapeHtml(e.nama_ekskul)}</strong>
+          <div class="muted" style="margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span>${escapeHtml(e.pesantren || 'Putra')}</span>
+            <span style="${badgeJenjangColor} border-radius:999px; padding:1px 7px; font-size:0.72rem; font-weight:700;">${escapeHtml(e.jenjang || 'SMA')}</span>
+          </div>
+        </td>
         <td>${escapeHtml(e.target_kelas || '-')}</td>
         <td>${kolomPelatihHtml}</td>
         <td>${escapeHtml(e.lokasi || '-')}</td>
@@ -354,7 +367,7 @@ export async function muatJadwal() {
 export async function muatMasterAdmin() {
   if (ctx.profile.role !== 'admin') return;
   const [{ data: ekskul }, { data: pelatih }, { data: siswa }] = await Promise.all([
-    supabase.from('ekskul').select('id, nama_ekskul').eq('aktif', true).order('nama_ekskul'),
+    supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true).order('nama_ekskul'),
     supabase.from('profiles').select('id, nama_lengkap, email').order('nama_lengkap'),
     supabase.from('siswa').select('id, nama_siswa, kelas').eq('aktif', true).order('nama_siswa')
   ]);
@@ -643,7 +656,6 @@ function renderPendaftaran() {
     }
   }
 
-  // Ringkasan jumlah santri unik per cabang ekskul (tanpa double hitung)
   if (rekapWrap) {
     const hitungEkskul = new Map();
     for (const g of grouped) {
@@ -745,7 +757,6 @@ function renderPendaftaran() {
     return;
   }
 
-  // Mode Kartu (Per Formulir + Pratinjau TTD)
   container.innerHTML = list.map((p) => {
     const labelForm = p.jenis_form === 'angket_minat' ? 'Angket Minat' : 'Pendaftaran Program';
     const pilihan = [p.ekskul1?.nama_ekskul, p.ekskul2?.nama_ekskul, p.ekskul3?.nama_ekskul].filter(Boolean);
@@ -1151,11 +1162,12 @@ export function initJadwalModule(context) {
     }
   });
 
-  $('filterJadwalPesantren').addEventListener('change', muatJadwal);
+  $('filterJadwalPesantren')?.addEventListener('change', muatJadwal);
+  $('filterJadwalJenjang')?.addEventListener('change', muatJadwal);
   $('btnCetakJadwal0302').addEventListener('click', () => {
     const first = cachedJadwal[0] || {};
     cetakForm0302(cachedJadwal, {
-      pesantren: $('filterJadwalPesantren').value || first.pesantren || 'Putra / Putri',
+      pesantren: $('filterJadwalPesantren')?.value || first.pesantren || 'Putra / Putri',
       semester: first.semester || 'Ganjil',
       tahun: first.tahun_ajaran || '2026/2027'
     });
@@ -1178,19 +1190,24 @@ export function initJadwalModule(context) {
     btn.textContent = 'Menyimpan...';
 
     try {
+      const payload = {
+        nama_ekskul: $('editNamaEkskul').value.trim(),
+        program_eskul: $('editProgramEkskul').value.trim() || null,
+        hari_latihan: $('editHariEkskul').value.trim() || null,
+        jam_latihan: $('editJamEkskul').value.trim() || null,
+        lokasi: $('editLokasiEkskul').value.trim() || null,
+        target_kelas: $('editKelasEkskul').value.trim() || null,
+        pesantren: $('editPesantrenEkskul').value,
+        semester: $('editSemesterEkskul').value,
+        tahun_ajaran: $('editTahunEkskul').value.trim() || '2026/2027'
+      };
+      if ($('editJenjangEkskul')) {
+        payload.jenjang = $('editJenjangEkskul').value;
+      }
+
       const { error } = await supabase
         .from('ekskul')
-        .update({
-          nama_ekskul: $('editNamaEkskul').value.trim(),
-          program_eskul: $('editProgramEkskul').value.trim() || null,
-          hari_latihan: $('editHariEkskul').value.trim() || null,
-          jam_latihan: $('editJamEkskul').value.trim() || null,
-          lokasi: $('editLokasiEkskul').value.trim() || null,
-          target_kelas: $('editKelasEkskul').value.trim() || null,
-          pesantren: $('editPesantrenEkskul').value,
-          semester: $('editSemesterEkskul').value,
-          tahun_ajaran: $('editTahunEkskul').value.trim() || '2026/2027'
-        })
+        .update(payload)
         .eq('id', id);
 
       if (error) throw error;
@@ -1310,19 +1327,26 @@ export function initJadwalModule(context) {
 
   $('formTambahEkskul').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const jenjangVal = $('adminJenjangEkskul')?.value || 'SMA';
+    let namaEkskul = $('adminNamaEkskul').value.trim();
+    if (namaEkskul && !/\((smp|sma)\)\s*$/i.test(namaEkskul) && $('adminJenjangEkskul')) {
+      namaEkskul = `${namaEkskul} (${jenjangVal})`;
+    }
+
     const { error } = await supabase.from('ekskul').insert([{
       pesantren: $('adminPesantrenEkskul').value,
+      jenjang: jenjangVal,
       program_eskul: $('adminProgramEkskul').value.trim() || null,
-      nama_ekskul: $('adminNamaEkskul').value.trim(),
+      nama_ekskul: namaEkskul,
       hari_latihan: $('adminHariEkskul').value.trim() || null,
       jam_latihan: $('adminJamEkskul').value.trim() || null,
-      target_kelas: $('adminKelasEkskul').value.trim() || null,
+      target_kelas: $('adminKelasEkskul').value.trim() || (jenjangVal === 'SMP' ? 'VII - IX' : 'X - XII'),
       lokasi: $('adminLokasiEkskul').value.trim() || null,
       semester: $('adminSemesterEkskul').value,
       tahun_ajaran: $('adminTahunEkskul').value.trim() || '2026/2027'
     }]);
     if (error) return alert(error.message);
-    showToast('Cabang & jadwal ekskul berhasil disimpan!');
+    showToast(`Cabang ${namaEkskul} berhasil disimpan!`);
     e.target.reset();
     await muatJadwal();
     await muatMasterAdmin();
@@ -1392,8 +1416,8 @@ export function initJadwalModule(context) {
 
   $('btnDownloadTemplateSiswa').addEventListener('click', () => {
     const contoh = [
-      { NIS: '2026001', Nama: 'Ahmad Fauzan', Kelas: 'X-A', Ekskul: 'Voli' },
-      { NIS: '2026002', Nama: 'Muhammad Rizky', Kelas: 'X-B', Ekskul: 'Futsal' }
+      { NIS: '2026001', Nama: 'Ahmad Fauzan', Kelas: 'X-A', Ekskul: 'Voli (SMA)' },
+      { NIS: '2026002', Nama: 'Muhammad Rizky', Kelas: '8-B', Ekskul: 'Futsal (SMP)' }
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(contoh), 'Template_Santri');
@@ -1440,10 +1464,16 @@ export function initJadwalModule(context) {
 
         if (siswaId) {
           sukses++;
-          if (namaEkskul && mapEkskul.has(namaEkskul)) {
+          let targetEkskulId = mapEkskul.get(namaEkskul);
+          if (!targetEkskulId && namaEkskul) {
+            const isSmp = /\bsmp\b/i.test(kelas) || /^(kelas\s+|kls\.?\s*)?(viii|vii|ix|7|8|9)($|[\s\-./a-z])/i.test(kelas);
+            const suffix = isSmp ? ' (smp)' : ' (sma)';
+            targetEkskulId = mapEkskul.get(namaEkskul + suffix);
+          }
+          if (targetEkskulId) {
             await supabase
               .from('anggota_ekskul')
-              .upsert([{ ekskul_id: mapEkskul.get(namaEkskul), siswa_id: siswaId, tahun_ajaran: '2026/2027', aktif: true }],
+              .upsert([{ ekskul_id: targetEkskulId, siswa_id: siswaId, tahun_ajaran: '2026/2027', aktif: true }],
                 { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' });
           }
         }
