@@ -56,7 +56,9 @@ const KEPSEK_MINIMAL_CSS = `
 body.mode-kepsek { background: #f8fafc !important; color: #0f172a; }
 body.mode-kepsek .sidebar,
 body.mode-kepsek .sidebar-backdrop,
-body.mode-kepsek .topbar { display: none !important; }
+body.mode-kepsek .topbar,
+body.mode-kepsek #viewInputJurnal,
+body.mode-kepsek #viewPendaftaran { display: none !important; }
 body.mode-kepsek .app-shell { display: block !important; }
 body.mode-kepsek .main-wrap { margin-left: 0 !important; width: 100% !important; min-height: 100vh; }
 body.mode-kepsek .content-area { max-width: 960px; margin: 0 auto; padding: 20px 16px 56px !important; }
@@ -1222,7 +1224,6 @@ async function muatDashboardKPI() {
     jList = jurnalBulan || [];
     recent = recentRows || [];
   } else {
-    // MODE PELATIH: Fokus hanya pada ekskul aktif yang diampu, santri binaannya, dan jurnal miliknya
     ubahLabelKpi('kpiEkskul', 'EKSKUL DIAMPU');
     ubahLabelKpi('kpiSantri', 'SANTRI DIAMPU');
     if ($('pageSubtitle') && $('viewDashboard')?.classList.contains('active')) {
@@ -1344,7 +1345,16 @@ async function masukKeAplikasi(user) {
 
   const isAdmin = profile.role === 'admin';
   document.querySelectorAll('.admin-only').forEach((el) => {
+    // Jangan ikut membuka section halaman lain (seperti #viewPendaftaran) di bawah Dashboard
+    if (el.classList.contains('view-section')) return;
     el.classList.toggle('hidden', !isAdmin);
+  });
+
+  // Pastikan hanya viewDashboard yang tampil saat baru masuk
+  document.querySelectorAll('.view-section').forEach((sec) => {
+    const show = sec.id === 'viewDashboard';
+    sec.classList.toggle('active', show);
+    sec.classList.toggle('hidden', !show);
   });
 
   pasangTombolRefreshTopbar();
