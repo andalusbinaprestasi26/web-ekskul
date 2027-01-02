@@ -150,6 +150,14 @@ function amanLink(url) {
   return /^https?:\/\//i.test(u) ? u : 'https://' + u;
 }
 
+function ubahLabelKpi(valueId, labelBaru) {
+  const valEl = $(valueId);
+  const labelEl = valEl?.previousElementSibling;
+  if (labelEl && labelEl.children.length === 0) {
+    labelEl.textContent = labelBaru;
+  }
+}
+
 function pastikanStyleKepsek() {
   if ($('kepsekDynamicStyle')) return;
   const st = document.createElement('style');
@@ -771,7 +779,9 @@ function switchView(viewId) {
 
   const [title, subtitle] = VIEW_META[viewId] || ['Portal Ekstrakurikuler', ''];
   $('pageTitle').textContent = title;
-  $('pageSubtitle').textContent = subtitle;
+  $('pageSubtitle').textContent = (viewId === 'viewDashboard' && activeProfile?.role !== 'admin')
+    ? 'Ringkasan ekskul yang diampu, santri binaan & jurnal latihan Anda'
+    : subtitle;
 
   if (viewId === 'viewDashboard' && isKepsekMode) {
     muatAntreanPersetujuanKepsek();
@@ -923,13 +933,15 @@ function deteksiJenjangItem(ekskulObj) {
   return 'Lainnya';
 }
 
-function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
+function renderDashboardCharts(jurnalBulan, ekskulAktif, ym, isAdminRole = true) {
   if (!pastikanContainerGrafikDashboard()) return;
 
   const [yStr, mStr] = (ym || getTodayISO().slice(0, 7)).split('-');
   const labelPeriode = `${BULAN_NAMA_ID[Number(mStr) - 1] || mStr} ${yStr}`;
   if ($('dashChartPeriodeLabel')) {
-    $('dashChartPeriodeLabel').textContent = `Rata-rata kehadiran santri periode ${labelPeriode}`;
+    $('dashChartPeriodeLabel').textContent = isAdminRole
+      ? `Rata-rata kehadiran santri periode ${labelPeriode}`
+      : `Rata-rata kehadiran santri binaan Anda periode ${labelPeriode}`;
   }
   if ($('dashChartTotalSesi')) {
     $('dashChartTotalSesi').textContent = `${jurnalBulan.length} Sesi`;
@@ -1005,6 +1017,12 @@ function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
     const pctSmp = Math.round((jmlSmp / totalUnit) * 100);
     const pctSma = Math.round((jmlSma / totalUnit) * 100);
 
+    const daftarChipEkskul = !isAdminRole && ekskulAktif.length > 0
+      ? `<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;">
+          ${ekskulAktif.map((e) => `<span class="chip" style="font-size:0.74rem;">${escapeHtml(e.nama_ekskul)}</span>`).join('')}
+        </div>`
+      : '';
+
     donutWrap.innerHTML = `
       <div style="display:flex; flex-wrap:wrap; align-items:center; gap:18px; margin-bottom:16px;">
         <div style="position:relative; width:112px; height:112px; flex-shrink:0;">
@@ -1044,7 +1062,7 @@ function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
 
       <div style="border-top:1px dashed #dbe6f5; padding-top:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem; margin-bottom:6px;">
-          <span style="font-weight:700; color:#334155;">Sebaran Cabang Ekskul Aktif</span>
+          <span style="font-weight:700; color:#334155;">${isAdminRole ? 'Sebaran Cabang Ekskul Aktif' : 'Cabang Ekskul yang Anda Ampu'}</span>
           <span class="muted">
             <strong style="color:#0284c7;">SMP: ${jmlSmp}</strong> &bull;
             <strong style="color:#059669;">SMA: ${jmlSma}</strong>
@@ -1056,6 +1074,7 @@ function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
           ${jmlSma > 0 ? `<div style="width:${pctSma}%; background:linear-gradient(90deg, #059669, #34d399);" title="SMA: ${jmlSma} cabang"></div>` : ''}
           ${jmlLain > 0 ? `<div style="flex:1; background:#a78bfa;" title="Lainnya: ${jmlLain} cabang"></div>` : ''}
         </div>
+        ${daftarChipEkskul}
       </div>
     `;
   }
@@ -1064,38 +1083,123 @@ function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
 async function muatDashboardKPI() {
   const ym = getTodayISO().slice(0, 7);
   const { start, end } = getMonthRange(ym);
+  const isAdminRole = activeProfile?.role === 'admin';
 
-  const [
-    { data: ekskulAktif },
-    { count: cSiswa },
-    { count: cLomba },
-    { count: cPrestasi },
-    { data: jurnalBulan },
-    { data: recent }
-  ] = await Promise.all([
-    supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true),
-    supabase.from('siswa').select('id', { count: 'exact', head: true }).eq('aktif', true),
-    supabase.from('program_perlombaan').select('id', { count: 'exact', head: true }),
-    supabase.from('prestasi_santri').select('id', { count: 'exact', head: true }),
-    supabase.from('jurnal_kegiatan').select('status_validasi, persentase_hadir, ekskul:ekskul_id (nama_ekskul, jenjang)').gte('tanggal', start).lte('tanggal', end),
-    supabase.from('jurnal_kegiatan').select('tanggal, materi, status_validasi, ekskul:ekskul_id (nama_ekskul), pelatih:pelatih_id (nama_lengkap)').order('created_at', { ascending: false }).limit(5)
-  ]);
+  let eList = [];
+  let jumlahSantri = 0;
+  let cLomba = 0;
+  let cPrestasi = 0;
+  let jList = [];
+  let recent = [];
 
-  const eList = ekskulAktif || [];
-  const jList = jurnalBulan || [];
+  if (isAdminRole) {
+    ubahLabelKpi('kpiEkskul', 'EKSKUL AKTIF');
+    ubahLabelKpi('kpiSantri', 'TOTAL SANTRI');
+
+    const [
+      { data: ekskulAktif },
+      { count: cntSiswa },
+      { count: cntLomba },
+      { count: cntPrestasi },
+      { data: jurnalBulan },
+      { data: recentRows }
+    ] = await Promise.all([
+      supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true),
+      supabase.from('siswa').select('id', { count: 'exact', head: true }).eq('aktif', true),
+      supabase.from('program_perlombaan').select('id', { count: 'exact', head: true }),
+      supabase.from('prestasi_santri').select('id', { count: 'exact', head: true }),
+      supabase.from('jurnal_kegiatan').select('status_validasi, persentase_hadir, ekskul:ekskul_id (nama_ekskul, jenjang)').gte('tanggal', start).lte('tanggal', end),
+      supabase.from('jurnal_kegiatan').select('tanggal, materi, status_validasi, ekskul:ekskul_id (nama_ekskul), pelatih:pelatih_id (nama_lengkap)').order('created_at', { ascending: false }).limit(5)
+    ]);
+
+    eList = ekskulAktif || [];
+    jumlahSantri = cntSiswa ?? 0;
+    cLomba = cntLomba ?? 0;
+    cPrestasi = cntPrestasi ?? 0;
+    jList = jurnalBulan || [];
+    recent = recentRows || [];
+  } else {
+    // MODE PELATIH: Fokus hanya pada ekskul aktif yang diampu, santri binaannya, dan jurnal miliknya
+    ubahLabelKpi('kpiEkskul', 'EKSKUL DIAMPU');
+    ubahLabelKpi('kpiSantri', 'SANTRI DIAMPU');
+    if ($('pageSubtitle') && $('viewDashboard')?.classList.contains('active')) {
+      $('pageSubtitle').textContent = 'Ringkasan ekskul yang diampu, santri binaan & jurnal latihan Anda';
+    }
+
+    const pelatihId = activeProfile.id;
+    const [
+      { data: epRows },
+      { count: cntLomba },
+      { count: cntPrestasi },
+      { data: jurnalBulan },
+      { data: recentRows }
+    ] = await Promise.all([
+      supabase
+        .from('ekskul_pelatih')
+        .select('ekskul:ekskul_id (id, nama_ekskul, jenjang, aktif)')
+        .eq('pelatih_id', pelatihId),
+      supabase.from('program_perlombaan').select('id', { count: 'exact', head: true }),
+      supabase.from('prestasi_santri').select('id', { count: 'exact', head: true }),
+      supabase
+        .from('jurnal_kegiatan')
+        .select('status_validasi, persentase_hadir, ekskul:ekskul_id (nama_ekskul, jenjang)')
+        .eq('pelatih_id', pelatihId)
+        .gte('tanggal', start)
+        .lte('tanggal', end),
+      supabase
+        .from('jurnal_kegiatan')
+        .select('tanggal, materi, status_validasi, ekskul:ekskul_id (nama_ekskul), pelatih:pelatih_id (nama_lengkap)')
+        .eq('pelatih_id', pelatihId)
+        .order('created_at', { ascending: false })
+        .limit(5)
+    ]);
+
+    eList = (epRows || [])
+      .map((x) => x.ekskul)
+      .filter((e) => e && e.aktif === true);
+
+    const ekskulIds = eList.map((e) => e.id);
+    if (ekskulIds.length > 0) {
+      const [{ data: anggotaRows }, { data: siswaAktifRows }] = await Promise.all([
+        supabase
+          .from('anggota_ekskul')
+          .select('siswa_id')
+          .in('ekskul_id', ekskulIds)
+          .eq('aktif', true),
+        supabase
+          .from('siswa')
+          .select('id')
+          .eq('aktif', true)
+      ]);
+
+      const aktifSet = new Set((siswaAktifRows || []).map((s) => Number(s.id)));
+      const santriUnik = new Set();
+      for (const a of anggotaRows || []) {
+        const sid = Number(a.siswa_id);
+        if (aktifSet.has(sid)) santriUnik.add(sid);
+      }
+      jumlahSantri = santriUnik.size;
+    }
+
+    cLomba = cntLomba ?? 0;
+    cPrestasi = cntPrestasi ?? 0;
+    jList = jurnalBulan || [];
+    recent = recentRows || [];
+  }
+
   const menunggu = jList.filter((j) => j.status_validasi === 'menunggu').length;
   const rataHadir = jList.length > 0
     ? Math.round(jList.reduce((acc, j) => acc + Number(j.persentase_hadir || 0), 0) / jList.length)
     : 0;
 
   $('kpiEkskul').textContent = eList.length;
-  $('kpiSantri').textContent = cSiswa ?? 0;
+  $('kpiSantri').textContent = jumlahSantri;
   $('kpiHadir').textContent = `${rataHadir}%`;
   $('kpiMenunggu').textContent = menunggu;
-  $('kpiLomba').textContent = cLomba ?? 0;
-  $('kpiPrestasi').textContent = cPrestasi ?? 0;
+  $('kpiLomba').textContent = cLomba;
+  $('kpiPrestasi').textContent = cPrestasi;
 
-  renderDashboardCharts(jList, eList, ym);
+  renderDashboardCharts(jList, eList, ym, isAdminRole);
 
   const recentEl = $('dashRecentJurnal');
   if (!recent || recent.length === 0) {
