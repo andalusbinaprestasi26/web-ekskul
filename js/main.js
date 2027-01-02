@@ -27,6 +27,31 @@ const BAR_GRADIENTS = [
   'linear-gradient(90deg, #0284c7 0%, #38bdf8 100%)'
 ];
 
+const GLOBAL_REFRESH_CSS = `
+@keyframes spinRefreshPortal {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.global-refresh-icon {
+  display: inline-block;
+  line-height: 1;
+}
+.is-refreshing .global-refresh-icon {
+  animation: spinRefreshPortal 0.75s linear infinite;
+}
+.global-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .global-refresh-label {
+    display: none;
+  }
+}
+`;
+
 const KEPSEK_MINIMAL_CSS = `
 body.mode-kepsek { background: #f8fafc !important; color: #0f172a; }
 body.mode-kepsek .sidebar,
@@ -50,8 +75,9 @@ body.mode-kepsek .content-area { max-width: 960px; margin: 0 auto; padding: 20px
 .kepsek-count-dot { background: #ef4444; color: #ffffff; font-size: 0.7rem; font-weight: 800; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; }
 
 .kepsek-actions { display: flex; align-items: center; gap: 6px; }
-.kepsek-icon-pill { border: 1px solid #e2e8f0; background: #ffffff; color: #334155; font-family: inherit; font-size: 0.8rem; font-weight: 600; padding: 6px 11px; border-radius: 9px; cursor: pointer; transition: background 0.15s ease; }
+.kepsek-icon-pill { border: 1px solid #e2e8f0; background: #ffffff; color: #334155; font-family: inherit; font-size: 0.8rem; font-weight: 600; padding: 6px 11px; border-radius: 9px; cursor: pointer; transition: background 0.15s ease; display: inline-flex; align-items: center; gap: 5px; }
 .kepsek-icon-pill:hover { background: #f1f5f9; color: #0f172a; }
+.kepsek-icon-pill:disabled { opacity: 0.65; cursor: wait; }
 
 body.mode-kepsek #viewDashboard .stats-grid,
 body.mode-kepsek #viewDashboard #dashChartsWrap,
@@ -119,6 +145,7 @@ let loginMode = 'pelatih';
 let activeUser = null;
 let activeProfile = null;
 let isKepsekMode = false;
+let isRefreshingAll = false;
 let daftarPelatihCache = [];
 
 // State khusus Pusat Persetujuan Kepala Sekolah
@@ -158,6 +185,14 @@ function ubahLabelKpi(valueId, labelBaru) {
   }
 }
 
+function pastikanStyleGlobalRefresh() {
+  if ($('globalRefreshStyle')) return;
+  const st = document.createElement('style');
+  st.id = 'globalRefreshStyle';
+  st.textContent = GLOBAL_REFRESH_CSS;
+  document.head.appendChild(st);
+}
+
 function pastikanStyleKepsek() {
   if ($('kepsekDynamicStyle')) return;
   const st = document.createElement('style');
@@ -167,9 +202,78 @@ function pastikanStyleKepsek() {
 }
 
 // ============================================================
+// TOMBOL REFRESH DATA GLOBAL (ADMIN, PELATIH & KEPALA SEKOLAH)
+// ============================================================
+function pasangTombolRefreshTopbar() {
+  pastikanStyleGlobalRefresh();
+  if ($('btnGlobalRefresh')) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btnGlobalRefresh';
+  btn.className = 'btn btn-soft btn-sm global-refresh-btn';
+  btn.title = 'Segarkan semua data terbaru dari server';
+  btn.innerHTML = '<span class="global-refresh-icon" aria-hidden="true">🔄</span><span class="global-refresh-label">Segarkan</span>';
+  btn.addEventListener('click', segarkanSemuaDataPortal);
+
+  const btnSandi = $('btnTopbarGantiSandi');
+  if (btnSandi && btnSandi.parentNode) {
+    btnSandi.insertAdjacentElement('beforebegin', btn);
+  } else {
+    const topbarActions = document.querySelector('.topbar .inline-actions, .topbar-actions, .topbar');
+    topbarActions?.appendChild(btn);
+  }
+}
+
+async function segarkanSemuaDataPortal() {
+  if (isRefreshingAll || !activeProfile) return;
+  isRefreshingAll = true;
+
+  const tombolRefresh = [$('btnGlobalRefresh'), $('btnKepsekGlobalRefresh')].filter(Boolean);
+  tombolRefresh.forEach((b) => {
+    b.disabled = true;
+    b.classList.add('is-refreshing');
+  });
+
+  try {
+    const tugas = [
+      muatDashboardKPI(),
+      muatDropdownEkskul(),
+      muatRiwayat(),
+      jadwalMod.muatJadwal(),
+      muatProgramLomba(),
+      muatDaftarPrestasi(),
+      muatPengajuanLomba()
+    ];
+
+    if (isKepsekMode) {
+      tugas.push(muatAntreanPersetujuanKepsek());
+    } else if (activeProfile?.role === 'admin') {
+      tugas.push(
+        jadwalMod.muatMasterAdmin(),
+        jadwalMod.muatAkunPelatihAdmin?.(),
+        jadwalMod.muatPendaftaran()
+      );
+    }
+
+    await Promise.all(tugas);
+    showToast('Data terbaru berhasil dimuat!');
+  } catch (err) {
+    showToast('Sebagian data gagal dimuat: ' + (err?.message || 'periksa koneksi internet'));
+  } finally {
+    isRefreshingAll = false;
+    tombolRefresh.forEach((b) => {
+      b.disabled = false;
+      b.classList.remove('is-refreshing');
+    });
+  }
+}
+
+// ============================================================
 // MODE KHUSUS KEPALA SEKOLAH — HEADER & PUSAT PERSETUJUAN MINIMALIS
 // ============================================================
 function pasangHeaderMinimalisKepsek(user, profile) {
+  pastikanStyleGlobalRefresh();
   pastikanStyleKepsek();
   const jab = (user?.user_metadata?.jabatan || profile?.jabatan || 'Kepala Sekolah').trim();
   const mainWrap = document.querySelector('.main-wrap');
@@ -207,6 +311,9 @@ function pasangHeaderMinimalisKepsek(user, profile) {
         </nav>
 
         <div class="kepsek-actions">
+          <button type="button" id="btnKepsekGlobalRefresh" class="kepsek-icon-pill" title="Segarkan semua data terbaru">
+            <span class="global-refresh-icon" aria-hidden="true">🔄</span><span class="global-refresh-label">Segarkan</span>
+          </button>
           <button type="button" id="btnKepsekSandi" class="kepsek-icon-pill" title="Ganti Kata Sandi">🔑 Sandi</button>
           <button type="button" id="btnKepsekLogout" class="kepsek-icon-pill" title="Keluar">Keluar</button>
         </div>
@@ -217,6 +324,7 @@ function pasangHeaderMinimalisKepsek(user, profile) {
     header.querySelectorAll('[data-kepsek-view]').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.kepsekView));
     });
+    $('btnKepsekGlobalRefresh')?.addEventListener('click', segarkanSemuaDataPortal);
     $('btnKepsekSandi')?.addEventListener('click', bukaModalGantiSandi);
     $('btnKepsekLogout')?.addEventListener('click', async () => {
       await supabase.auth.signOut();
@@ -242,9 +350,6 @@ function pastikanHubPersetujuanKepsek() {
       <div>
         <h2 id="kepsekGreeting">Pusat Persetujuan</h2>
         <p id="kepsekHeroSub">Fokus pada pengajuan lomba, penyelesaian hasil, dan validasi jurnal yang memerlukan keputusan Anda.</p>
-      </div>
-      <div class="inline-actions">
-        <button type="button" id="btnKepsekRefreshHub" class="kepsek-icon-pill">🔄 Segarkan</button>
       </div>
     </div>
 
@@ -294,8 +399,6 @@ function pastikanHubPersetujuanKepsek() {
       renderKepsekInbox();
     });
   });
-
-  $('btnKepsekRefreshHub')?.addEventListener('click', muatAntreanPersetujuanKepsek);
 
   $('btnKepsekToggleStats')?.addEventListener('click', () => {
     const shown = document.body.classList.toggle('kepsek-show-stats');
@@ -1244,6 +1347,7 @@ async function masukKeAplikasi(user) {
     el.classList.toggle('hidden', !isAdmin);
   });
 
+  pasangTombolRefreshTopbar();
   terapkanModeKepsekUI(user, profile);
 
   const banner = $('bannerGantiSandi');
@@ -1282,7 +1386,7 @@ async function masukKeAplikasi(user) {
 
   if (isKepsekMode) {
     tugasMuat.push(muatAntreanPersetujuanKepsek());
-  } else {
+  } else if (isAdmin) {
     tugasMuat.push(
       jadwalMod.muatMasterAdmin(),
       jadwalMod.muatAkunPelatihAdmin?.(),
