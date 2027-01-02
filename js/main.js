@@ -27,6 +27,93 @@ const BAR_GRADIENTS = [
   'linear-gradient(90deg, #0284c7 0%, #38bdf8 100%)'
 ];
 
+const KEPSEK_MINIMAL_CSS = `
+body.mode-kepsek { background: #f8fafc !important; color: #0f172a; }
+body.mode-kepsek .sidebar,
+body.mode-kepsek .sidebar-backdrop,
+body.mode-kepsek .topbar { display: none !important; }
+body.mode-kepsek .app-shell { display: block !important; }
+body.mode-kepsek .main-wrap { margin-left: 0 !important; width: 100% !important; min-height: 100vh; }
+body.mode-kepsek .content-area { max-width: 960px; margin: 0 auto; padding: 20px 16px 56px !important; }
+
+.kepsek-topbar { position: sticky; top: 0; z-index: 60; background: rgba(255,255,255,0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid #e2e8f0; }
+.kepsek-topbar-inner { max-width: 960px; margin: 0 auto; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.kepsek-brand { display: flex; align-items: center; gap: 10px; }
+.kepsek-brand img { width: 34px !important; height: 34px !important; max-width: 34px !important; max-height: 34px !important; object-fit: contain; flex-shrink: 0; }
+.kepsek-brand-title { font-size: 0.96rem; font-weight: 800; color: #0f172a; line-height: 1.15; }
+.kepsek-brand-sub { font-size: 0.75rem; color: #64748b; font-weight: 600; }
+
+.kepsek-nav { display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 12px; overflow-x: auto; max-width: 100%; }
+.kepsek-nav-btn { border: 0; background: transparent; color: #475569; font-family: inherit; font-size: 0.83rem; font-weight: 700; padding: 7px 13px; border-radius: 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; transition: all 0.15s ease; }
+.kepsek-nav-btn:hover { color: #0f172a; }
+.kepsek-nav-btn.active { background: #ffffff; color: #0f172a; box-shadow: 0 1px 3px rgba(15,23,42,0.08); }
+.kepsek-count-dot { background: #ef4444; color: #ffffff; font-size: 0.7rem; font-weight: 800; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; }
+
+.kepsek-actions { display: flex; align-items: center; gap: 6px; }
+.kepsek-icon-pill { border: 1px solid #e2e8f0; background: #ffffff; color: #334155; font-family: inherit; font-size: 0.8rem; font-weight: 600; padding: 6px 11px; border-radius: 9px; cursor: pointer; transition: background 0.15s ease; }
+.kepsek-icon-pill:hover { background: #f1f5f9; color: #0f172a; }
+
+body.mode-kepsek #viewDashboard .stats-grid,
+body.mode-kepsek #viewDashboard #dashChartsWrap,
+body.mode-kepsek #viewDashboard > .grid-2 { display: none; }
+body.mode-kepsek.kepsek-show-stats #viewDashboard .stats-grid { display: grid; margin-top: 16px; }
+body.mode-kepsek.kepsek-show-stats #viewDashboard #dashChartsWrap { display: grid; }
+
+.kepsek-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.kepsek-hero h2 { margin: 0; font-size: 1.3rem; font-weight: 800; color: #0f172a; letter-spacing: -0.02em; }
+.kepsek-hero p { margin: 3px 0 0; font-size: 0.86rem; color: #64748b; }
+
+.kepsek-tabs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+@media (max-width: 640px) { .kepsek-tabs-grid { grid-template-columns: 1fr; } }
+.kepsek-tab-card { text-align: left; background: #ffffff; border: 1.5px solid #e2e8f0; border-radius: 14px; padding: 14px 16px; cursor: pointer; font-family: inherit; transition: all 0.15s ease; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.kepsek-tab-card:hover { border-color: #cbd5e1; }
+.kepsek-tab-card.active { border-color: #0f172a; background: #ffffff; box-shadow: 0 4px 14px rgba(15,23,42,0.06); }
+.kepsek-tab-label { font-size: 0.8rem; font-weight: 700; color: #64748b; display: block; }
+.kepsek-tab-sub { font-size: 0.74rem; color: #94a3b8; display: block; margin-top: 2px; }
+.kepsek-tab-num { font-size: 1.5rem; font-weight: 800; color: #0f172a; line-height: 1; }
+.kepsek-tab-num.has-pending { color: #d97706; }
+
+.kepsek-list { display: flex; flex-direction: column; gap: 12px; }
+.kepsek-item { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px 20px; transition: border-color 0.15s ease; }
+.kepsek-item:hover { border-color: #cbd5e1; }
+.kepsek-item-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.kepsek-item-title { font-size: 1.02rem; font-weight: 800; color: #0f172a; }
+.kepsek-item-meta { font-size: 0.83rem; color: #64748b; margin-top: 2px; }
+.kepsek-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.kepsek-chip { font-size: 0.76rem; font-weight: 600; color: #334155; background: #f1f5f9; padding: 3px 10px; border-radius: 999px; }
+.kepsek-details { margin-top: 10px; font-size: 0.84rem; color: #334155; }
+.kepsek-details summary { cursor: pointer; font-weight: 700; color: #2563eb; list-style: none; display: inline-flex; align-items: center; gap: 5px; }
+.kepsek-details summary::-webkit-details-marker { display: none; }
+.kepsek-details-body { margin-top: 8px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; line-height: 1.55; }
+.kepsek-item-foot { margin-top: 14px; padding-top: 12px; border-top: 1px solid #f1f5f9; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.kepsek-empty { text-align: center; background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 14px; padding: 34px 20px; color: #64748b; }
+.kepsek-empty strong { display: block; color: #0f172a; font-size: 0.98rem; margin-bottom: 4px; }
+.kepsek-stats-toggle-row { margin-top: 18px; display: flex; justify-content: center; }
+
+body.mode-kepsek .card { box-shadow: 0 1px 2px rgba(15,23,42,0.04) !important; border-color: #e2e8f0 !important; }
+body.mode-kepsek #viewJadwal > .admin-only,
+body.mode-kepsek #viewJadwal thead th.admin-only,
+body.mode-kepsek #viewJadwal tbody td:nth-child(9),
+body.mode-kepsek #viewJadwal .btn-lepas-pelatih,
+body.mode-kepsek #viewJadwal .btn-pilih-tugaskan,
+body.mode-kepsek #daftarRiwayatJurnal .btn-hapus-jurnal,
+body.mode-kepsek #daftarRiwayatJurnal .btn-delete-jurnal,
+body.mode-kepsek #subProgramLomba > .card.admin-only,
+body.mode-kepsek #subDaftarPrestasi > .card.admin-only,
+body.mode-kepsek #subProgramLomba table thead th.admin-only,
+body.mode-kepsek #subProgramLomba table tbody td:nth-child(16),
+body.mode-kepsek #subDaftarPrestasi table thead th.admin-only,
+body.mode-kepsek #subDaftarPrestasi table tbody td:nth-child(8),
+body.mode-kepsek #subPengajuanLomba > .card:first-child,
+body.mode-kepsek #btnAjukanLombaMandiri,
+body.mode-kepsek #listPengajuanLomba .btn-edit-pengajuan,
+body.mode-kepsek #listPengajuanLomba .btn-hapus-pengajuan,
+body.mode-kepsek #listPengajuanLomba .btn-ke-program-lomba,
+body.mode-kepsek #listPengajuanLomba .btn-catat-prestasi-santri,
+body.mode-kepsek #listPengajuanLomba table th:nth-child(6),
+body.mode-kepsek #listPengajuanLomba table td:nth-child(6) { display: none !important; }
+`;
+
 let modulesInitialized = false;
 let loginMode = 'pelatih';
 let activeUser = null;
@@ -63,10 +150,19 @@ function amanLink(url) {
   return /^https?:\/\//i.test(u) ? u : 'https://' + u;
 }
 
+function pastikanStyleKepsek() {
+  if ($('kepsekDynamicStyle')) return;
+  const st = document.createElement('style');
+  st.id = 'kepsekDynamicStyle';
+  st.textContent = KEPSEK_MINIMAL_CSS;
+  document.head.appendChild(st);
+}
+
 // ============================================================
 // MODE KHUSUS KEPALA SEKOLAH — HEADER & PUSAT PERSETUJUAN MINIMALIS
 // ============================================================
 function pasangHeaderMinimalisKepsek(user, profile) {
+  pastikanStyleKepsek();
   const jab = (user?.user_metadata?.jabatan || profile?.jabatan || 'Kepala Sekolah').trim();
   const mainWrap = document.querySelector('.main-wrap');
   if (!mainWrap) return;
@@ -79,7 +175,7 @@ function pasangHeaderMinimalisKepsek(user, profile) {
     header.innerHTML = `
       <div class="kepsek-topbar-inner">
         <div class="kepsek-brand">
-          <img src="logo.png" alt="Logo Al-Andalus" />
+          <img src="logo.png" alt="Logo Al-Andalus" width="34" height="34" style="width:34px; height:34px; object-fit:contain;" />
           <div>
             <div class="kepsek-brand-title" id="kepsekHeaderName">-</div>
             <div class="kepsek-brand-sub" id="kepsekHeaderRole">Kepala Sekolah</div>
@@ -235,7 +331,6 @@ async function muatAntreanPersetujuanKepsek() {
     jurnalMenunggu: jurnalRows || []
   };
 
-  // Auto-pilih tab pertama yang ada isinya jika tab aktif kosong
   if (kepsekTab === 'lomba_acc' && kepsekData.lombaAcc.length === 0) {
     if (kepsekData.lombaSelesai.length > 0) kepsekTab = 'lomba_selesai';
     else if (kepsekData.jurnalMenunggu.length > 0) kepsekTab = 'jurnal_acc';
@@ -274,7 +369,6 @@ function renderKepsekInbox() {
   const body = $('kepsekInboxBody');
   if (!body) return;
 
-  // TAB 1: ACC PENGAJUAN LOMBA
   if (kepsekTab === 'lomba_acc') {
     const list = kepsekData.lombaAcc;
     if (list.length === 0) {
@@ -340,7 +434,6 @@ function renderKepsekInbox() {
     return;
   }
 
-  // TAB 2: SELESAIKAN HASIL LOMBA
   if (kepsekTab === 'lomba_selesai') {
     const list = kepsekData.lombaSelesai;
     if (list.length === 0) {
@@ -400,7 +493,6 @@ function renderKepsekInbox() {
     return;
   }
 
-  // TAB 3: VALIDASI JURNAL EKSKUL
   const jList = kepsekData.jurnalMenunggu;
   if (jList.length === 0) {
     body.innerHTML = `
@@ -453,7 +545,6 @@ async function handleAksiPersetujuanKepsek(e) {
     return;
   }
 
-  // 1. ACC / Revisi / Tolak Pengajuan Lomba
   const btnLomba = e.target.closest('.btn-k-review-lomba');
   if (btnLomba) {
     const id = Number(btnLomba.dataset.id);
@@ -499,7 +590,6 @@ async function handleAksiPersetujuanKepsek(e) {
     return;
   }
 
-  // 2. Selesaikan & Arsipkan Hasil Lomba -> Otomatis ke 03.08
   const btnSelesai = e.target.closest('.btn-k-selesai-lomba');
   if (btnSelesai) {
     const id = Number(btnSelesai.dataset.id);
@@ -532,7 +622,6 @@ async function handleAksiPersetujuanKepsek(e) {
     return;
   }
 
-  // 3. Kembalikan Laporan Hasil agar dilengkapi Pelatih
   const btnKembali = e.target.closest('.btn-k-kembali-hasil');
   if (btnKembali) {
     const id = Number(btnKembali.dataset.id);
@@ -554,7 +643,6 @@ async function handleAksiPersetujuanKepsek(e) {
     return;
   }
 
-  // 4. Validasi Cepat Jurnal Ekskul
   const btnJurnal = e.target.closest('.btn-k-val-jurnal');
   if (btnJurnal) {
     const id = Number(btnJurnal.dataset.id);
