@@ -1,5 +1,8 @@
 import { supabase, $, showToast, escapeHtml, getTodayISO, formatTanggalSingkatID } from './config.js';
 
+const WA_ADMIN_BINPRES = '6285657176295';
+const WA_ADMIN_DISPLAY = '+62 856-5717-6295';
+
 let ctx = { profile: null, onDataChanged: () => {} };
 let cachedInfoLomba = [];
 let cachedPengajuan = [];
@@ -65,6 +68,49 @@ function amanUrl(url) {
   if (!u) return '';
   if (/^https?:\/\//i.test(u)) return u;
   return 'https://' + u;
+}
+
+function susunTeksWALomba(p, { isEdit = false } = {}) {
+  const peserta = p.peserta || [];
+  const daftarSantri = peserta.length > 0
+    ? peserta
+        .map((s, i) => `${i + 1}. ${s.nama_siswa} (${s.kelas || '-'})${s.cabang_tanding ? ` — ${s.cabang_tanding}` : ''}${s.peran === 'Cadangan' ? ' [Cadangan]' : ''}`)
+        .join('\n')
+    : '- (belum ada delegasi)';
+
+  const namaEkskul = p.ekskul?.nama_ekskul || '';
+  const namaPelatih = p.pelatih?.nama_lengkap || ctx.profile?.nama_lengkap || '-';
+  const pembuka = isEdit
+    ? 'Izin mengonfirmasi *Pembaruan/Revisi Pengajuan Perlombaan* di Portal Bina Prestasi Al-Andalus:'
+    : 'Izin mengonfirmasi *Pengajuan Perlombaan & Delegasi Santri* melalui Portal Bina Prestasi Al-Andalus:';
+
+  return [
+    `*Assalamu'alaikum warahmatullahi wabarakatuh.*`,
+    ``,
+    pembuka,
+    ``,
+    `🏆 *Event:* ${p.nama_lomba}`,
+    `🏢 *Penyelenggara:* ${p.penyelenggara}`,
+    `🎓 *Jenjang:* ${p.jenjang} (${p.tingkat || 'Kabupaten/Kota'})`,
+    namaEkskul ? `⚽ *Cabang Ekskul:* ${namaEkskul}` : '',
+    p.tanggal_deadline ? `⏰ *Batas Daftar:* ${formatTanggalSingkatID(p.tanggal_deadline)}` : '',
+    p.tanggal_pelaksanaan ? `📅 *Tanggal Lomba:* ${formatTanggalSingkatID(p.tanggal_pelaksanaan)}` : '',
+    p.lokasi ? `📍 *Lokasi:* ${p.lokasi} (${p.mode_pelaksanaan || 'Offline'})` : `📍 *Pelaksanaan:* ${p.mode_pelaksanaan || 'Offline'}`,
+    `💰 *Estimasi Biaya:* ${formatRupiah(p.estimasi_biaya)}`,
+    p.link_juknis ? `📄 *Juknis/Brosur:* ${amanUrl(p.link_juknis)}` : '',
+    `👨‍🏫 *Pelatih/Pengaju:* ${namaPelatih}`,
+    p.catatan_pelatih ? `📝 *Catatan:* ${p.catatan_pelatih}` : '',
+    ``,
+    `*Daftar Santri Delegasi (${peserta.length}):*`,
+    daftarSantri,
+    ``,
+    `Mohon arahan & persetujuan (ACC) dari Admin Bina Prestasi melalui portal.`,
+    `_Jazakumullahu khairan._`
+  ].filter((line) => line !== '').join('\n');
+}
+
+function buatLinkWAAdmin(teks) {
+  return `https://wa.me/${WA_ADMIN_BINPRES}?text=${encodeURIComponent(teks)}`;
 }
 
 // ============================================================
@@ -431,7 +477,67 @@ function pasangUIPengajuanLomba() {
     document.body.appendChild(m2);
   }
 
+  // Modal 3: Konfirmasi & Kirim Langsung ke WhatsApp Admin Bina Prestasi
+  if (!$('modalKonfirmasiWALomba')) {
+    const m3 = document.createElement('div');
+    m3.id = 'modalKonfirmasiWALomba';
+    m3.className = 'hidden';
+    m3.style.cssText = 'position:fixed; inset:0; z-index:1005; background:rgba(15,23,42,0.62); padding:16px; overflow:auto;';
+    m3.innerHTML = `
+      <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+        <div class="card" style="width:100%; max-width:540px; margin:0; padding:24px; border-top:5px solid #10b981;">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div>
+              <h3 id="judulModalWALomba" style="margin:0; color:#047857;">✅ Pengajuan Lomba Berhasil Dikirim!</h3>
+              <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">
+                Segera konfirmasi ke <strong>WhatsApp Admin Bina Prestasi (${WA_ADMIN_DISPLAY})</strong> agar pengajuan cepat direview &amp; di-ACC.
+              </p>
+            </div>
+            <button type="button" id="btnTutupModalWALomba" class="icon-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <div class="form-group" style="margin-bottom:14px;">
+            <label for="waPreviewTeksLomba">Pratinjau Pesan WhatsApp (Siap Kirim / Salin)</label>
+            <textarea id="waPreviewTeksLomba" rows="9" readonly style="font-size:0.83rem; background:#f8fbff; line-height:1.45;"></textarea>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <a id="btnDirectWAAdmin" href="#" target="_blank" rel="noopener" class="btn btn-success btn-lg btn-block">
+              📲 Kirim Langsung ke WA Admin Bina Prestasi ↗
+            </a>
+            <div class="inline-actions" style="justify-content:space-between;">
+              <button type="button" id="btnSalinPesanModalWA" class="btn btn-soft btn-sm" style="flex:1;">📋 Salin Teks WA</button>
+              <button type="button" id="btnSelesaiModalWA" class="btn btn-ghost btn-sm">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(m3);
+  }
+
   uiMounted = true;
+}
+
+function bukaModalKonfirmasiWA(pengajuanObj, { isEdit = false } = {}) {
+  pasangUIPengajuanLomba();
+  const teks = susunTeksWALomba(pengajuanObj, { isEdit });
+  const link = buatLinkWAAdmin(teks);
+
+  if ($('judulModalWALomba')) {
+    $('judulModalWALomba').textContent = isEdit
+      ? '✅ Pembaruan Pengajuan Berhasil Disimpan!'
+      : '✅ Pengajuan Lomba Berhasil Dikirim!';
+  }
+  if ($('waPreviewTeksLomba')) $('waPreviewTeksLomba').value = teks;
+  if ($('btnDirectWAAdmin')) $('btnDirectWAAdmin').href = link;
+
+  // Salin otomatis di latar belakang (jika browser mengizinkan)
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(teks).catch(() => {});
+  }
+
+  $('modalKonfirmasiWALomba')?.classList.remove('hidden');
 }
 
 // ============================================================
@@ -734,6 +840,7 @@ function renderPengajuanLomba() {
     const peserta = p.peserta || [];
     const bisaEditPelatih = !admin && p.pelatih_id === ctx.profile?.id && (p.status === 'diajukan' || p.status === 'revisi');
     const bisaBridge = admin && (p.status === 'disetujui' || p.status === 'selesai');
+    const linkWADirect = buatLinkWAAdmin(susunTeksWALomba(p));
 
     const pesertaHtml = peserta.length > 0
       ? `
@@ -810,6 +917,7 @@ function renderPengajuanLomba() {
         <div class="jurnal-footer">
           <div class="inline-actions">
             ${linkSafe ? `<a href="${escapeHtml(linkSafe)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">📄 Juknis ↗</a>` : ''}
+            <a href="${escapeHtml(linkWADirect)}" target="_blank" rel="noopener" class="btn btn-success btn-sm btn-direct-wa-card" data-id="${p.id}">📲 WA Admin</a>
             <button type="button" class="btn btn-soft btn-sm btn-salin-wa-lomba" data-id="${p.id}">📋 Salin WA</button>
           </div>
           <div class="inline-actions">
@@ -995,28 +1103,10 @@ function isiFormDaftarPrestasi0308(p, namaSantri, kelasSantri) {
 }
 
 async function salinInfoWALomba(p) {
-  const peserta = p.peserta || [];
-  const daftarSantri = peserta.length > 0
-    ? peserta.map((s, i) => `${i + 1}. ${s.nama_siswa} (${s.kelas || '-'})${s.cabang_tanding ? ` — ${s.cabang_tanding}` : ''}${s.peran === 'Cadangan' ? ' [Cadangan]' : ''}`).join('\n')
-    : '- (belum ada delegasi)';
-
-  const teks = [
-    `*INFO DELEGASI PERLOMBAAN AL-ANDALUS*`,
-    `🏆 *Event:* ${p.nama_lomba}`,
-    `🏢 *Penyelenggara:* ${p.penyelenggara}`,
-    `🎓 *Jenjang:* ${p.jenjang} (${p.tingkat || 'Kabupaten/Kota'})`,
-    p.tanggal_pelaksanaan ? `📅 *Tanggal:* ${formatTanggalSingkatID(p.tanggal_pelaksanaan)}` : '',
-    p.lokasi ? `📍 *Lokasi:* ${p.lokasi} (${p.mode_pelaksanaan || 'Offline'})` : '',
-    `👨‍🏫 *Pelatih/Pendamping:* ${p.pelatih?.nama_lengkap || '-'}`,
-    `📌 *Status:* ${(STATUS_META[p.status]?.label || p.status).toUpperCase()}`,
-    ``,
-    `*Daftar Santri Delegasi (${peserta.length}):*`,
-    daftarSantri
-  ].filter(Boolean).join('\n');
-
+  const teks = susunTeksWALomba(p);
   try {
     await navigator.clipboard.writeText(teks);
-    showToast('Ringkasan lomba & daftar delegasi disalin untuk WhatsApp!');
+    showToast('Pesan WhatsApp berhasil disalin!');
   } catch {
     prompt('Salin teks WhatsApp berikut:', teks);
   }
@@ -1047,6 +1137,34 @@ export function initPengajuanLombaModule(context) {
 
   $('btnBukaModalInfoLomba')?.addEventListener('click', () => bukaModalInfoLomba(null));
   $('btnAjukanLombaMandiri')?.addEventListener('click', () => bukaModalPengajuan());
+
+  // Tutup modal Konfirmasi WA
+  const tutupWA = () => $('modalKonfirmasiWALomba')?.classList.add('hidden');
+  $('btnTutupModalWALomba')?.addEventListener('click', tutupWA);
+  $('btnSelesaiModalWA')?.addEventListener('click', tutupWA);
+  $('modalKonfirmasiWALomba')?.addEventListener('click', (e) => {
+    if (e.target === $('modalKonfirmasiWALomba')) tutupWA();
+  });
+
+  $('btnSalinPesanModalWA')?.addEventListener('click', async () => {
+    const teks = $('waPreviewTeksLomba')?.value || '';
+    if (!teks) return;
+    try {
+      await navigator.clipboard.writeText(teks);
+      showToast('Pesan WA berhasil disalin!');
+    } catch {
+      $('waPreviewTeksLomba')?.select();
+      prompt('Salin pesan WA berikut:', teks);
+    }
+  });
+
+  $('btnDirectWAAdmin')?.addEventListener('click', () => {
+    const teks = $('waPreviewTeksLomba')?.value || '';
+    if (teks && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(teks).catch(() => {});
+    }
+    showToast('Membuka WhatsApp Admin Bina Prestasi...');
+  });
 
   // Tutup modal Info Lomba
   const tutupInfo = () => $('modalInfoLomba')?.classList.add('hidden');
@@ -1184,7 +1302,7 @@ export function initPengajuanLombaModule(context) {
     renderTabelDraftDelegasi();
   });
 
-  // Submit Form Pengajuan Lomba & Delegasi
+  // Submit Form Pengajuan Lomba & Delegasi -> Langsung Tampilkan Prompt WA Admin
   $('formPengajuanLomba')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (draftPeserta.length === 0) {
@@ -1216,6 +1334,9 @@ export function initPengajuanLombaModule(context) {
       updated_at: new Date().toISOString()
     };
 
+    const pesertaSnapshot = draftPeserta.map((d) => ({ ...d }));
+    const ekskulObj = cachedEkskulList.find((x) => Number(x.id) === ekskulId) || null;
+
     try {
       let pengajuanId = editId;
       if (editId) {
@@ -1243,8 +1364,8 @@ export function initPengajuanLombaModule(context) {
         .eq('pengajuan_id', pengajuanId);
       if (errDel) throw errDel;
 
-      if (draftPeserta.length > 0) {
-        const rows = draftPeserta.map((d) => ({
+      if (pesertaSnapshot.length > 0) {
+        const rows = pesertaSnapshot.map((d) => ({
           pengajuan_id: pengajuanId,
           siswa_id: d.siswa_id || null,
           nama_siswa: d.nama_siswa,
@@ -1257,7 +1378,15 @@ export function initPengajuanLombaModule(context) {
       }
 
       tutupPeng();
-      showToast(editId ? 'Pengajuan lomba berhasil diperbarui!' : 'Pengajuan lomba & delegasi santri berhasil dikirim!');
+
+      // Langsung buka popup Salin & Direct WA Admin Bina Prestasi
+      bukaModalKonfirmasiWA({
+        ...payload,
+        ekskul: ekskulObj,
+        pelatih: { nama_lengkap: ctx.profile?.nama_lengkap || '-' },
+        peserta: pesertaSnapshot
+      }, { isEdit: Boolean(editId) });
+
       await muatPengajuanLomba();
       ctx.onDataChanged?.();
     } catch (err) {
@@ -1270,6 +1399,16 @@ export function initPengajuanLombaModule(context) {
 
   // Aksi pada daftar Pengajuan Lomba
   $('listPengajuanLomba')?.addEventListener('click', async (e) => {
+    const btnDirect = e.target.closest('.btn-direct-wa-card');
+    if (btnDirect) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnDirect.dataset.id));
+      if (p && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(susunTeksWALomba(p)).catch(() => {});
+      }
+      showToast('Membuka WhatsApp Admin Bina Prestasi...');
+      return;
+    }
+
     const btnWA = e.target.closest('.btn-salin-wa-lomba');
     if (btnWA) {
       const p = cachedPengajuan.find((x) => x.id === Number(btnWA.dataset.id));
