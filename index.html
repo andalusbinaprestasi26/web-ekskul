@@ -6,7 +6,7 @@
   <title>Portal Ekstrakurikuler &amp; Bina Prestasi — Al-Andalus</title>
   <link rel="icon" type="image/png" href="logo.png?v=1" />
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0f766e" />
+  <meta name="theme-color" content="#2563eb" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -40,10 +40,23 @@
         </button>
       </div>
 
-      <form id="loginForm">
+      <form id="loginForm" autocomplete="on">
         <div id="wrapLoginPelatih" class="form-group">
           <label for="cariLoginPelatih">Cari &amp; Pilih Nama Pelatih</label>
-          <input type="search" id="cariLoginPelatih" placeholder="Ketik minimal 3 huruf depan nama Anda..." autocomplete="off" style="margin-bottom:8px;" />
+          <input
+            type="text"
+            inputmode="search"
+            id="cariLoginPelatih"
+            name="filter_nama_pelatih_noop"
+            placeholder="Ketik minimal 3 huruf depan nama Anda..."
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            readonly
+            onfocus="this.removeAttribute('readonly')"
+            style="margin-bottom:8px;"
+          />
           <div id="hintLoginPelatih" class="muted hidden" style="font-size:0.8rem; margin:-4px 0 8px;"></div>
           <select id="loginPilihPelatih" required>
             <option value="">Memuat daftar nama pelatih...</option>
@@ -52,16 +65,16 @@
 
         <div id="wrapLoginAdmin" class="form-group hidden">
           <label for="loginEmail">Email Admin</label>
-          <input type="email" id="loginEmail" placeholder="email@admin.com" />
+          <input type="email" id="loginEmail" name="username" autocomplete="username" placeholder="email@admin.com" />
         </div>
 
         <div class="form-group">
           <label for="loginPassword">Kata Sandi</label>
-          <input type="password" id="loginPassword" placeholder="Masukkan kata sandi" required />
+          <input type="password" id="loginPassword" name="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required />
         </div>
 
         <div style="text-align:right; margin:-6px 0 14px;">
-          <button type="button" id="btnBukaLupaSandi" style="font-size:0.85rem; color:#0f766e; font-weight:600; background:none; border:none; cursor:pointer; padding:2px 0;">
+          <button type="button" id="btnBukaLupaSandi" style="font-size:0.85rem; color:#2563eb; font-weight:600; background:none; border:none; cursor:pointer; padding:2px 0;">
             Lupa kata sandi?
           </button>
         </div>
@@ -132,7 +145,7 @@
         <a href="daftar.html" target="_blank" class="btn btn-soft btn-sm btn-block" style="margin-bottom:8px;">
           Buka Form Santri ↗
         </a>
-        <button type="button" id="btnBukaGantiSandi" class="btn btn-sm btn-block" style="margin-bottom:10px; background:#1e293b; color:#f8fafc; border:1px solid #475569;">
+        <button type="button" id="btnBukaGantiSandi" class="btn btn-ghost btn-sm btn-block" style="margin-bottom:10px;">
           🔑 Ganti Kata Sandi
         </button>
         <div class="user-card">
@@ -1281,7 +1294,7 @@
 
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
               <div id="propTerbilangText" class="muted" style="font-size:0.82rem; font-style:italic;">Terbilang: Nol Rupiah</div>
-              <div style="font-size:1rem; font-weight:800; color:#0f766e;">Total: <span id="propTotalDisplay">Rp 0</span></div>
+              <div style="font-size:1rem; font-weight:800; color:#2563eb;">Total: <span id="propTotalDisplay">Rp 0</span></div>
             </div>
           </div>
 
@@ -1326,7 +1339,9 @@
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
+        navigator.serviceWorker.register('/sw.js')
+          .then((reg) => reg.update())
+          .catch(() => {});
       });
     }
 
