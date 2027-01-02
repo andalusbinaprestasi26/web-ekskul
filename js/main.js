@@ -12,6 +12,20 @@ const VIEW_META = {
   viewBinaPrestasi: ['Lomba & Prestasi', 'Program perlombaan tahunan & arsip prestasi santri']
 };
 
+const BULAN_NAMA_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const BAR_GRADIENTS = [
+  'linear-gradient(90deg, #2563eb 0%, #3b82f6 100%)',
+  'linear-gradient(90deg, #0d9488 0%, #14b8a6 100%)',
+  'linear-gradient(90deg, #059669 0%, #10b981 100%)',
+  'linear-gradient(90deg, #d97706 0%, #f59e0b 100%)',
+  'linear-gradient(90deg, #7c3aed 0%, #8b5cf6 100%)',
+  'linear-gradient(90deg, #0284c7 0%, #38bdf8 100%)'
+];
+
 let modulesInitialized = false;
 let loginMode = 'pelatih';
 let activeUser = null;
@@ -57,11 +71,11 @@ function renderDropdownPelatih(selectEl, hintEl, keyword = '', placeholder = '--
       hintEl.classList.remove('hidden');
     } else if (aktif && filtered.length === 1) {
       hintEl.textContent = '✓ 1 nama ditemukan & otomatis dipilih.';
-      hintEl.style.color = '#0f766e';
+      hintEl.style.color = '#059669';
       hintEl.classList.remove('hidden');
     } else if (aktif) {
       hintEl.textContent = `Ditemukan ${filtered.length} nama cocok — silakan pilih di bawah.`;
-      hintEl.style.color = '#0f766e';
+      hintEl.style.color = '#2563eb';
       hintEl.classList.remove('hidden');
     } else {
       hintEl.textContent = '';
@@ -179,38 +193,240 @@ function setLoginMode(mode) {
   $('loginError').classList.add('hidden');
 }
 
+// ============================================================
+// VISUALISASI GRAFIK DASHBOARD (OTOMATIS TANPA UBAH index.html)
+// ============================================================
+function pastikanContainerGrafikDashboard() {
+  let wrap = $('dashChartsWrap');
+  if (wrap) return wrap;
+
+  const dash = $('viewDashboard');
+  if (!dash) return null;
+
+  wrap = document.createElement('div');
+  wrap.id = 'dashChartsWrap';
+  wrap.className = 'grid-2';
+  wrap.innerHTML = `
+    <div class="card">
+      <div class="card-head" style="margin-bottom:12px;">
+        <div>
+          <h2 style="color:#1e3a8a;">📊 Kehadiran per Cabang Ekskul</h2>
+          <p id="dashChartPeriodeLabel" class="muted">Rata-rata kehadiran santri bulan ini</p>
+        </div>
+        <span id="dashChartTotalSesi" class="badge badge-disetujui">0 Sesi</span>
+      </div>
+      <div id="dashBarEkskulBody">
+        <p class="empty-state">Memuat grafik...</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head" style="margin-bottom:12px;">
+        <div>
+          <h2 style="color:#1e3a8a;">🎯 Validasi Jurnal &amp; Proporsi Jenjang</h2>
+          <p class="muted">Distribusi status jurnal bulan ini &amp; cabang SMP vs SMA</p>
+        </div>
+      </div>
+      <div id="dashDonutStatusBody">
+        <p class="empty-state">Memuat statistik...</p>
+      </div>
+    </div>
+  `;
+
+  const statsGrid = dash.querySelector('.stats-grid');
+  if (statsGrid && statsGrid.parentNode === dash) {
+    statsGrid.insertAdjacentElement('afterend', wrap);
+  } else {
+    dash.appendChild(wrap);
+  }
+  return wrap;
+}
+
+function deteksiJenjangItem(ekskulObj) {
+  const j = String(ekskulObj?.jenjang || '').toUpperCase().trim();
+  if (j === 'SMP') return 'SMP';
+  if (j === 'SMA') return 'SMA';
+  const nm = String(ekskulObj?.nama_ekskul || '');
+  if (/\(smp\)/i.test(nm)) return 'SMP';
+  if (/\(sma\)/i.test(nm)) return 'SMA';
+  return 'Lainnya';
+}
+
+function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
+  if (!pastikanContainerGrafikDashboard()) return;
+
+  const [yStr, mStr] = (ym || getTodayISO().slice(0, 7)).split('-');
+  const labelPeriode = `${BULAN_NAMA_ID[Number(mStr) - 1] || mStr} ${yStr}`;
+  if ($('dashChartPeriodeLabel')) {
+    $('dashChartPeriodeLabel').textContent = `Rata-rata kehadiran santri periode ${labelPeriode}`;
+  }
+  if ($('dashChartTotalSesi')) {
+    $('dashChartTotalSesi').textContent = `${jurnalBulan.length} Sesi`;
+  }
+
+  // 1. Grafik Batang Horizontal per Cabang Ekskul
+  const barWrap = $('dashBarEkskulBody');
+  if (barWrap) {
+    if (jurnalBulan.length === 0) {
+      barWrap.innerHTML = `<p class="empty-state">Belum ada sesi latihan tercatat di bulan ${escapeHtml(labelPeriode)}.</p>`;
+    } else {
+      const grouped = new Map();
+      for (const j of jurnalBulan) {
+        const nama = j.ekskul?.nama_ekskul || 'Ekskul Lainnya';
+        if (!grouped.has(nama)) grouped.set(nama, { nama, totalPersen: 0, sesi: 0 });
+        const g = grouped.get(nama);
+        g.totalPersen += Number(j.persentase_hadir || 0);
+        g.sesi += 1;
+      }
+
+      const items = Array.from(grouped.values())
+        .map((g) => ({ ...g, rata: Math.round(g.totalPersen / g.sesi) }))
+        .sort((a, b) => b.rata - a.rata || b.sesi - a.sesi)
+        .slice(0, 8);
+
+      barWrap.innerHTML = `
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          ${items.map((item, idx) => {
+            const bg = BAR_GRADIENTS[idx % BAR_GRADIENTS.length];
+            const pct = Math.max(4, Math.min(100, item.rata));
+            return `
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px; font-size:0.84rem;">
+                  <span style="font-weight:700; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(item.nama)}</span>
+                  <span style="white-space:nowrap; font-size:0.8rem; color:#475569;">
+                    <strong style="color:#1d4ed8;">${item.rata}%</strong>
+                    <span class="muted">(${item.sesi} sesi)</span>
+                  </span>
+                </div>
+                <div style="height:10px; background:#e6effc; border-radius:999px; overflow:hidden;">
+                  <div style="width:${pct}%; height:100%; background:${bg}; border-radius:999px; transition:width 0.35s ease;"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+  }
+
+  // 2. Donut Chart Status Validasi (SVG) + Perbandingan Cabang SMP vs SMA
+  const donutWrap = $('dashDonutStatusBody');
+  if (donutWrap) {
+    const disetujui = jurnalBulan.filter((j) => j.status_validasi === 'disetujui').length;
+    const menunggu = jurnalBulan.filter((j) => j.status_validasi === 'menunggu').length;
+    const ditolak = jurnalBulan.filter((j) => j.status_validasi === 'ditolak').length;
+    const totalJurnal = jurnalBulan.length;
+
+    const r = 42;
+    const circ = 2 * Math.PI * r;
+    const seg1 = totalJurnal > 0 ? (disetujui / totalJurnal) * circ : 0;
+    const seg2 = totalJurnal > 0 ? (menunggu / totalJurnal) * circ : 0;
+    const seg3 = totalJurnal > 0 ? (ditolak / totalJurnal) * circ : 0;
+
+    let jmlSmp = 0;
+    let jmlSma = 0;
+    let jmlLain = 0;
+    for (const e of ekskulAktif) {
+      const jj = deteksiJenjangItem(e);
+      if (jj === 'SMP') jmlSmp++;
+      else if (jj === 'SMA') jmlSma++;
+      else jmlLain++;
+    }
+    const totalUnit = Math.max(1, jmlSmp + jmlSma + jmlLain);
+    const pctSmp = Math.round((jmlSmp / totalUnit) * 100);
+    const pctSma = Math.round((jmlSma / totalUnit) * 100);
+
+    donutWrap.innerHTML = `
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:18px; margin-bottom:16px;">
+        <div style="position:relative; width:112px; height:112px; flex-shrink:0;">
+          <svg viewBox="0 0 110 110" width="112" height="112" style="transform:rotate(-90deg);">
+            <circle cx="55" cy="55" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="14"></circle>
+            ${seg1 > 0 ? `<circle cx="55" cy="55" r="${r}" fill="none" stroke="#10b981" stroke-width="14" stroke-dasharray="${seg1.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="0"></circle>` : ''}
+            ${seg2 > 0 ? `<circle cx="55" cy="55" r="${r}" fill="none" stroke="#f59e0b" stroke-width="14" stroke-dasharray="${seg2.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-seg1).toFixed(1)}"></circle>` : ''}
+            ${seg3 > 0 ? `<circle cx="55" cy="55" r="${r}" fill="none" stroke="#ef4444" stroke-width="14" stroke-dasharray="${seg3.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-(seg1 + seg2)).toFixed(1)}"></circle>` : ''}
+          </svg>
+          <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;">
+            <strong style="font-size:1.3rem; line-height:1.1; color:#1e3a8a;">${totalJurnal}</strong>
+            <span style="font-size:0.7rem; color:#64748b; font-weight:700;">SESI</span>
+          </div>
+        </div>
+
+        <div style="flex:1; min-width:160px; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:9px; padding:6px 10px; font-size:0.84rem;">
+            <span style="display:inline-flex; align-items:center; gap:7px; font-weight:700; color:#065f46;">
+              <span style="width:10px; height:10px; border-radius:50%; background:#10b981;"></span>Disetujui
+            </span>
+            <strong style="color:#047857;">${disetujui}</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; background:#fffbeb; border:1px solid #fde68a; border-radius:9px; padding:6px 10px; font-size:0.84rem;">
+            <span style="display:inline-flex; align-items:center; gap:7px; font-weight:700; color:#92400e;">
+              <span style="width:10px; height:10px; border-radius:50%; background:#f59e0b;"></span>Menunggu
+            </span>
+            <strong style="color:#b45309;">${menunggu}</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; background:#fef2f2; border:1px solid #fecaca; border-radius:9px; padding:6px 10px; font-size:0.84rem;">
+            <span style="display:inline-flex; align-items:center; gap:7px; font-weight:700; color:#991b1b;">
+              <span style="width:10px; height:10px; border-radius:50%; background:#ef4444;"></span>Ditolak
+            </span>
+            <strong style="color:#dc2626;">${ditolak}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div style="border-top:1px dashed #dbe6f5; padding-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem; margin-bottom:6px;">
+          <span style="font-weight:700; color:#334155;">Sebaran Cabang Ekskul Aktif</span>
+          <span class="muted">
+            <strong style="color:#0284c7;">SMP: ${jmlSmp}</strong> &bull;
+            <strong style="color:#059669;">SMA: ${jmlSma}</strong>
+            ${jmlLain > 0 ? ` &bull; <strong>Lainnya: ${jmlLain}</strong>` : ''}
+          </span>
+        </div>
+        <div style="display:flex; height:11px; border-radius:999px; overflow:hidden; background:#e2e8f0; gap:2px;">
+          ${jmlSmp > 0 ? `<div style="width:${pctSmp}%; background:linear-gradient(90deg, #0284c7, #38bdf8);" title="SMP: ${jmlSmp} cabang"></div>` : ''}
+          ${jmlSma > 0 ? `<div style="width:${pctSma}%; background:linear-gradient(90deg, #059669, #34d399);" title="SMA: ${jmlSma} cabang"></div>` : ''}
+          ${jmlLain > 0 ? `<div style="flex:1; background:#a78bfa;" title="Lainnya: ${jmlLain} cabang"></div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+}
+
 async function muatDashboardKPI() {
   const ym = getTodayISO().slice(0, 7);
   const { start, end } = getMonthRange(ym);
 
   const [
-    { count: cEkskul },
+    { data: ekskulAktif },
     { count: cSiswa },
     { count: cLomba },
     { count: cPrestasi },
     { data: jurnalBulan },
     { data: recent }
   ] = await Promise.all([
-    supabase.from('ekskul').select('id', { count: 'exact', head: true }).eq('aktif', true),
+    supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true),
     supabase.from('siswa').select('id', { count: 'exact', head: true }).eq('aktif', true),
     supabase.from('program_perlombaan').select('id', { count: 'exact', head: true }),
     supabase.from('prestasi_santri').select('id', { count: 'exact', head: true }),
-    supabase.from('jurnal_kegiatan').select('status_validasi, persentase_hadir').gte('tanggal', start).lte('tanggal', end),
+    supabase.from('jurnal_kegiatan').select('status_validasi, persentase_hadir, ekskul:ekskul_id (nama_ekskul, jenjang)').gte('tanggal', start).lte('tanggal', end),
     supabase.from('jurnal_kegiatan').select('tanggal, materi, status_validasi, ekskul:ekskul_id (nama_ekskul), pelatih:pelatih_id (nama_lengkap)').order('created_at', { ascending: false }).limit(5)
   ]);
 
+  const eList = ekskulAktif || [];
   const jList = jurnalBulan || [];
   const menunggu = jList.filter((j) => j.status_validasi === 'menunggu').length;
   const rataHadir = jList.length > 0
     ? Math.round(jList.reduce((acc, j) => acc + Number(j.persentase_hadir || 0), 0) / jList.length)
     : 0;
 
-  $('kpiEkskul').textContent = cEkskul ?? 0;
+  $('kpiEkskul').textContent = eList.length;
   $('kpiSantri').textContent = cSiswa ?? 0;
   $('kpiHadir').textContent = `${rataHadir}%`;
   $('kpiMenunggu').textContent = menunggu;
   $('kpiLomba').textContent = cLomba ?? 0;
   $('kpiPrestasi').textContent = cPrestasi ?? 0;
+
+  renderDashboardCharts(jList, eList, ym);
 
   const recentEl = $('dashRecentJurnal');
   if (!recent || recent.length === 0) {
@@ -379,7 +595,7 @@ $('formLupaSandi')?.addEventListener('submit', async (e) => {
     if (error) throw error;
 
     infoEl.textContent = '✅ Permintaan reset sandi sudah masuk ke Admin Bina Prestasi. Setelah direset oleh Admin, silakan masuk kembali menggunakan sandi baru dari Admin.';
-    infoEl.style.color = '#0f766e';
+    infoEl.style.color = '#059669';
     infoEl.classList.remove('hidden');
     showToast('Permintaan reset sandi berhasil dikirim ke Admin!');
     $('lupaCatatan').value = '';
