@@ -11,6 +11,12 @@ const WA_ADMIN_BINPRES = '6285657176295';
 const WA_ADMIN_DISPLAY = '+62 856-5717-6295';
 const MAX_FILE_BYTES = 8 * 1024 * 1024; // 8 MB
 
+const BULAN_PANJANG_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+const BULAN_ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
 let ctx = { profile: null, onDataChanged: () => {} };
 let cachedInfoLomba = [];
 let cachedPengajuan = [];
@@ -19,6 +25,7 @@ let cachedSiswaAll = [];
 let cachedAnggotaMap = new Map(); // ekskul_id -> Set(siswa_id)
 let draftPeserta = []; // [{ siswa_id, nama_siswa, kelas, cabang_tanding, peran }]
 let activeHasilPengajuan = null;
+let activeSuratPengajuan = null;
 let tampilkanInfoTutup = false;
 let uiMounted = false;
 
@@ -38,6 +45,39 @@ function isAdmin() {
 function isKepsek() {
   return document.body.classList.contains('mode-kepsek')
     || /kepala\s*sekolah|pimpinan/i.test(ctx.profile?.jabatan || '');
+}
+
+function formatTanggalPanjangID(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return `${d} ${BULAN_PANJANG_ID[m - 1] || m} ${y}`;
+}
+
+function hitungTahunPelajaran(isoDate) {
+  const src = isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate : getTodayISO();
+  const [y, m] = src.split('-').map(Number);
+  return m >= 7 ? `${y}/${y + 1}` : `${y - 1}/${y}`;
+}
+
+function deteksiJenjangKelas(kelas) {
+  const k = String(kelas || '').trim();
+  if (!k) return '';
+  if (/\bsmp\b/i.test(k) || /^(kelas\s+|kls\.?\s*)?(viii|vii|ix|7|8|9)($|[\s\-./a-z])/i.test(k)) {
+    return 'SMP';
+  }
+  if (/\bsma\b/i.test(k) || /^(kelas\s+|kls\.?\s*)?(xii|xi|x|10|11|12|il)($|[\s\-./a-z])/i.test(k)) {
+    return 'SMA';
+  }
+  return '';
+}
+
+function formatBarisSantriSurat(s) {
+  const nama = (s.nama_siswa || '').trim();
+  const rawId = String(s.siswa?.nis || s.nis || '').trim();
+  if (!rawId) return nama;
+  const digitsOnly = rawId.replace(/\D/g, '');
+  const label = digitsOnly.length === 10 ? 'NISN' : 'NIS';
+  return `${nama} (${label} ${rawId})`;
 }
 
 function formatWaktuRingkas(isoTs) {
@@ -236,7 +276,6 @@ function renderBoxStatusReview(p) {
 
   const blocks = [];
 
-  // 1. Info ACC / Revisi / Tolak
   if ((p.status !== 'diajukan' && reviewerNama) || p.catatan_admin) {
     const isRevisiTolak = p.status === 'revisi' || p.status === 'ditolak';
     const bg = isRevisiTolak ? (p.status === 'ditolak' ? '#fef2f2' : '#fffbeb') : '#ecfdf5';
@@ -264,7 +303,6 @@ function renderBoxStatusReview(p) {
     }
   }
 
-  // 2. Jika laporan hasil dikembalikan agar dilengkapi oleh pelatih
   if (p.status === 'disetujui' && p.catatan_penyelesaian) {
     const pengembali = p.selesai_by_name
       ? `${escapeHtml(p.selesai_by_name)} (${escapeHtml(p.selesai_by_jabatan || 'Admin')})`
@@ -276,11 +314,10 @@ function renderBoxStatusReview(p) {
     `);
   }
 
-  // 3. Jika status menunggu laporan hasil dari pelatih
   if (p.status === 'disetujui') {
     blocks.push(`
       <div style="margin-top:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:8px 12px; font-size:0.82rem; color:#1e40af;">
-        ⏳ <strong>Tahap Berikutnya:</strong> Menunggu Pelatih mengisi <strong>Laporan Hasil &amp; Prestasi</strong> setelah lomba berlangsung agar Kepala Sekolah / Admin dapat menyelesaikan perlombaan.
+        ⏳ <strong>Tahap Berikutnya:</strong> Surat Rekomendasi dapat diterbitkan oleh Admin/Kepala Sekolah, dan setelah lomba berlangsung Pelatih mengisi <strong>Laporan Hasil &amp; Prestasi</strong> agar perlombaan bisa diselesaikan.
       </div>
     `);
   }
@@ -507,6 +544,8 @@ function susunRingkasanWAAdmin(p) {
     p.tanggal_pelaksanaan ? `📅 *Tanggal Lomba:* ${formatTanggalSingkatID(p.tanggal_pelaksanaan)}` : '',
     p.lokasi ? `📍 *Lokasi:* ${p.lokasi} (${p.mode_pelaksanaan || 'Offline'})` : `📍 *Pelaksanaan:* ${p.mode_pelaksanaan || 'Offline'}`,
     p.brosur_url ? `📎 *Brosur (Drive):* ${p.brosur_url}` : '',
+    p.surat_rekom_sma_url ? `📄 *Surat Rekomendasi SMA (PDF):* ${p.surat_rekom_sma_url}` : '',
+    p.surat_rekom_smp_url ? `📄 *Surat Rekomendasi SMP (PDF):* ${p.surat_rekom_smp_url}` : '',
     `👨‍🏫 *Pelatih/Pendamping:* ${p.pelatih?.nama_lengkap || '-'}`,
     barisAcc,
     barisHasil,
@@ -574,7 +613,7 @@ function pasangUIPengajuanLomba() {
               <span id="judulDaftarPengajuan">📋 Pengajuan Lomba &amp; Delegasi Santri</span>
               <span id="ringkasanPengajuanLomba" class="badge badge-disetujui">0 Pengajuan</span>
             </h2>
-            <p id="subDaftarPengajuan" class="muted">Alur: Pengajuan → ACC (Binpres / Kepsek) → Laporan Hasil oleh Pelatih → Penyelesaian &amp; Arsip Otomatis ke Form 03.08.</p>
+            <p id="subDaftarPengajuan" class="muted">Alur: Pengajuan → ACC (Binpres / Kepsek) → Surat Rekomendasi (Drive PDF) → Laporan Hasil oleh Pelatih → Selesai &amp; Arsip 03.08.</p>
           </div>
           <div class="inline-actions">
             <button type="button" id="btnAjukanLombaMandiri" class="btn btn-primary btn-sm">+ Ajukan Lomba &amp; Delegasi</button>
@@ -963,7 +1002,6 @@ function pasangUIPengajuanLomba() {
             <input type="hidden" id="hlBuktiUtamaUrl" />
             <input type="hidden" id="hlBuktiUtamaNama" />
 
-            <!-- Pilihan Mode Pencatatan: Beregu (1 Baris Tim) vs Individu -->
             <div class="form-group">
               <label>Format Pencatatan Hasil ke Form Prestasi (03.08) *</label>
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -978,7 +1016,6 @@ function pasangUIPengajuanLomba() {
               </div>
             </div>
 
-            <!-- PANEL A: HASIL BEREGU / TIM (1 BARIS TIM SAJA) -->
             <div id="wrapHasilTim" style="background:#f8fbff; border:1px solid #bfdbfe; border-radius:12px; padding:14px; margin-bottom:14px;">
               <div class="form-group">
                 <label for="hlStatusTim">Hasil Perlombaan Tim *</label>
@@ -1006,7 +1043,6 @@ function pasangUIPengajuanLomba() {
               </div>
             </div>
 
-            <!-- PANEL B: HASIL INDIVIDU / PER SANTRI -->
             <div id="wrapHasilIndividu" class="hidden" style="background:#f8fbff; border:1px solid #bfdbfe; border-radius:12px; padding:14px; margin-bottom:14px;">
               <div style="margin-bottom:8px; font-size:0.84rem; color:#1e3a8a; font-weight:700;">
                 Isi capaian untuk masing-masing santri delegasi:
@@ -1028,7 +1064,6 @@ function pasangUIPengajuanLomba() {
               <div class="muted" style="font-size:0.76rem; margin-top:6px;">Santri berstatus "Meraih Prestasi" akan otomatis masuk ke Daftar Prestasi (03.08) saat diselesaikan Kepala Sekolah / Admin.</div>
             </div>
 
-            <!-- UPLOAD BUKTI PIALA / SERTIFIKAT / DOKUMENTASI KE DRIVE -->
             <div class="form-group" style="background:#ecfdf5; border:1px dashed #6ee7b7; border-radius:10px; padding:12px;">
               <label for="hlFileBuktiUtama">🏆 Unggah Foto Piala / Sertifikat / Dokumentasi Lomba (PDF / JPG / PNG → Google Drive)</label>
               <input type="file" id="hlFileBuktiUtama" accept=".pdf,image/*" />
@@ -1049,6 +1084,89 @@ function pasangUIPengajuanLomba() {
       </div>
     `;
     document.body.appendChild(m4);
+  }
+
+  // Modal 5: Buat Surat Rekomendasi / Keterangan Aktif Sekolah (Simpan PDF ke Google Drive)
+  if (!$('modalSuratRekomendasi')) {
+    const m5 = document.createElement('div');
+    m5.id = 'modalSuratRekomendasi';
+    m5.className = 'hidden';
+    m5.style.cssText = 'position:fixed; inset:0; z-index:1003; background:rgba(15,23,42,0.62); padding:16px; overflow:auto;';
+    m5.innerHTML = `
+      <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+        <div class="card" style="width:100%; max-width:650px; margin:0; padding:24px; border-top:5px solid #0d9488;">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0; color:#1e3a8a;">📄 Buat Surat Keterangan / Rekomendasi Lomba</h3>
+              <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Mengisi template resmi (kop, stempel &amp; TTD Kepala Sekolah) dan menyimpan arsip PDF langsung ke Google Drive.</p>
+            </div>
+            <button type="button" id="btnTutupModalSurat" class="icon-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <div id="srHasilDriveBox" class="hidden" style="margin-bottom:12px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:10px 12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:0.84rem; color:#065f46;">
+            <div><strong>✅ PDF Surat tersimpan di Google Drive!</strong></div>
+            <a id="srHasilDriveLink" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">📄 Buka PDF di Drive ↗</a>
+          </div>
+
+          <form id="formSuratRekomendasi">
+            <input type="hidden" id="srPengajuanId" />
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="srTemplateJenjang">Template Unit / Kepala Sekolah *</label>
+                <select id="srTemplateJenjang" required>
+                  <option value="SMA">SMA IT Al Andalus (Yunan Nasution, M.Pd.)</option>
+                  <option value="SMP">SMP IT Andalus (Jamal Munawar, M.Pd.)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="srNomorSurat">Nomor Surat *</label>
+                <input type="text" id="srNomorSurat" placeholder="Contoh: 09.051/SKet/KSMA/I/2027" required />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="srTanggalSurat">Tanggal Surat *</label>
+                <input type="date" id="srTanggalSurat" required />
+              </div>
+              <div class="form-group">
+                <label for="srTahunPelajaran">Tahun Pelajaran *</label>
+                <input type="text" id="srTahunPelajaran" placeholder="2026/2027" required />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="srNamaLomba">Nama Kegiatan / Lomba *</label>
+                <input type="text" id="srNamaLomba" required />
+              </div>
+              <div class="form-group">
+                <label for="srPenyelenggara">Penyelenggara Lomba *</label>
+                <input type="text" id="srPenyelenggara" required />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="srTanggalLomba">Tanggal Pelaksanaan Lomba (Teks di Surat) *</label>
+              <input type="text" id="srTanggalLomba" placeholder="Contoh: 15 Januari 2027 atau 15 - 17 Januari 2027" required />
+            </div>
+
+            <div class="form-group">
+              <label for="srDaftarSantri">Daftar Santri &amp; NISN/NIS (1 baris = 1 santri, otomatis bernomor 1, 2, 3...) *</label>
+              <textarea id="srDaftarSantri" rows="7" placeholder="Ahmad Abdullah (NISN 0124032745)&#10;Bryan Akbar Maulana (NISN 0112528239)" required style="font-size:0.86rem; line-height:1.5;"></textarea>
+              <div class="muted" style="font-size:0.76rem; margin-top:4px;">Anda dapat melengkapi/mengubah NISN langsung di kotak ini sebelum mencetak ke Google Drive.</div>
+            </div>
+
+            <div class="inline-actions" style="justify-content:flex-end;">
+              <button type="button" id="btnBatalSurat" class="btn btn-ghost">Tutup</button>
+              <button type="submit" id="btnCetakSuratDrive" class="btn btn-primary">🖨️ Buat &amp; Simpan PDF ke Drive</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(m5);
   }
 
   uiMounted = true;
@@ -1085,7 +1203,67 @@ function bukaModalKonfirmasiWA(pengajuanObj, { isEdit = false, isLaporanHasil = 
 }
 
 // ============================================================
-// 2. MODAL LAPORAN HASIL & PRESTASI (PELATIH / CADANGAN ADMIN)
+// 2A. MODAL BUAT SURAT REKOMENDASI / KETERANGAN LOMBA (DRIVE PDF)
+// ============================================================
+function isiFieldSuratSesuaiJenjang(jenjangUnit) {
+  const p = activeSuratPengajuan;
+  if (!p) return;
+
+  const tglSuratISO = $('srTanggalSurat')?.value || getTodayISO();
+  const [yStr, mStr] = tglSuratISO.split('-');
+  const romawi = BULAN_ROMAWI[Number(mStr) - 1] || 'I';
+
+  const nomorTersimpan = jenjangUnit === 'SMP' ? p.surat_rekom_smp_nomor : p.surat_rekom_sma_nomor;
+  const kodeUnit = jenjangUnit === 'SMP' ? 'KSMP' : 'KSMA';
+  $('srNomorSurat').value = nomorTersimpan || `09.001/SKet/${kodeUnit}/${romawi}/${yStr}`;
+
+  const urlLama = jenjangUnit === 'SMP' ? p.surat_rekom_smp_url : p.surat_rekom_sma_url;
+  const boxHasil = $('srHasilDriveBox');
+  if (boxHasil) {
+    if (urlLama) {
+      $('srHasilDriveLink').href = urlLama;
+      boxHasil.classList.remove('hidden');
+    } else {
+      boxHasil.classList.add('hidden');
+    }
+  }
+
+  const semuaPeserta = p.peserta || [];
+  let targetPeserta = semuaPeserta;
+  if (p.jenjang === 'SMP & SMA') {
+    const cocok = semuaPeserta.filter((s) => deteksiJenjangKelas(s.kelas) === jenjangUnit);
+    if (cocok.length > 0) targetPeserta = cocok;
+  }
+
+  $('srDaftarSantri').value = targetPeserta.map(formatBarisSantriSurat).join('\n');
+}
+
+function bukaModalSuratRekomendasi(p) {
+  pasangUIPengajuanLomba();
+  activeSuratPengajuan = p;
+
+  $('formSuratRekomendasi')?.reset();
+  $('srPengajuanId').value = p.id;
+  $('srTanggalSurat').value = getTodayISO();
+  $('srTahunPelajaran').value = hitungTahunPelajaran(p.tanggal_pelaksanaan || getTodayISO());
+  $('srNamaLomba').value = p.nama_lomba || '';
+  $('srPenyelenggara').value = p.penyelenggara || '';
+  $('srTanggalLomba').value = p.tanggal_pelaksanaan
+    ? formatTanggalPanjangID(p.tanggal_pelaksanaan)
+    : formatTanggalPanjangID(getTodayISO());
+
+  const defaultUnit = p.jenjang === 'SMP'
+    ? 'SMP'
+    : (p.jenjang === 'SMA' ? 'SMA' : (isKepsek() ? 'SMP' : 'SMA'));
+  $('srTemplateJenjang').value = defaultUnit;
+
+  isiFieldSuratSesuaiJenjang(defaultUnit);
+  $('modalSuratRekomendasi').classList.remove('hidden');
+  setTimeout(() => $('srNomorSurat')?.focus(), 50);
+}
+
+// ============================================================
+// 2B. MODAL LAPORAN HASIL & PRESTASI (PELATIH / CADANGAN ADMIN)
 // ============================================================
 function sinkronTampilanFormHasil() {
   const tipe = document.querySelector('input[name="hlTipeHasil"]:checked')?.value || 'tim';
@@ -1122,7 +1300,6 @@ function bukaModalLaporanHasil(p) {
   }
 
   const peserta = p.peserta || [];
-
   const defaultTipe = p.hasil_dilaporkan_at
     ? (p.hasil_tipe === 'individu' ? 'individu' : 'tim')
     : (peserta.length === 1 ? 'individu' : 'tim');
@@ -1354,7 +1531,7 @@ export async function muatPengajuanLomba() {
         pelatih:pelatih_id (id, nama_lengkap),
         reviewer:reviewed_by (id, nama_lengkap, jabatan),
         ekskul:ekskul_id (id, nama_ekskul),
-        peserta:pengajuan_lomba_peserta (id, siswa_id, nama_siswa, kelas, cabang_tanding, peran, status_hasil, capaian, bukti_url, bukti_nama)
+        peserta:pengajuan_lomba_peserta (id, siswa_id, nama_siswa, kelas, cabang_tanding, peran, status_hasil, capaian, bukti_url, bukti_nama, siswa:siswa_id (nis))
       `)
       .order('created_at', { ascending: false })
   ]);
@@ -1492,14 +1669,18 @@ function renderPengajuanLomba() {
     const meta = STATUS_META[p.status] || { label: p.status, cls: 'badge-menunggu' };
     const linkSafe = amanUrl(p.link_juknis);
     const brosurSafe = amanUrl(p.brosur_url);
+    const suratSmaSafe = amanUrl(p.surat_rekom_sma_url);
+    const suratSmpSafe = amanUrl(p.surat_rekom_smp_url);
     const peserta = p.peserta || [];
 
+    const sudahAcc = p.status === 'disetujui' || p.status === 'hasil_dilaporkan' || p.status === 'selesai';
     const milikPelatih = !admin && p.pelatih_id === ctx.profile?.id;
     const bisaEditPelatih = milikPelatih && (p.status === 'diajukan' || p.status === 'revisi');
     const bisaLaporHasilPelatih = milikPelatih && (p.status === 'disetujui' || p.status === 'hasil_dilaporkan');
     const bisaLaporHasilAdminCadangan = admin && !kepsek && (p.status === 'disetujui' || p.status === 'hasil_dilaporkan');
+    const bisaBuatSuratRekom = admin && sudahAcc;
     const bisaSelesaikan = admin && p.status === 'hasil_dilaporkan';
-    const bisaBridge = admin && !kepsek && (p.status === 'disetujui' || p.status === 'hasil_dilaporkan' || p.status === 'selesai');
+    const bisaBridge = admin && !kepsek && sudahAcc;
     const linkWADirect = !admin ? buatLinkWAAdmin(susunTeksWAPelatihKeAdmin(p)) : '';
 
     const borderColor = p.status === 'selesai'
@@ -1582,6 +1763,8 @@ function renderPengajuanLomba() {
           <div class="inline-actions">
             ${brosurSafe ? `<a href="${escapeHtml(brosurSafe)}" target="_blank" rel="noopener" class="btn btn-soft btn-sm" title="${escapeHtml(p.brosur_nama || 'Buka Brosur di Google Drive')}">📎 Brosur (Drive) ↗</a>` : ''}
             ${linkSafe ? `<a href="${escapeHtml(linkSafe)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">🔗 Link ↗</a>` : ''}
+            ${suratSmaSafe ? `<a href="${escapeHtml(suratSmaSafe)}" target="_blank" rel="noopener" class="btn btn-soft btn-sm" title="Nomor: ${escapeHtml(p.surat_rekom_sma_nomor || '-')}">📄 Surat Rekom SMA (PDF) ↗</a>` : ''}
+            ${suratSmpSafe ? `<a href="${escapeHtml(suratSmpSafe)}" target="_blank" rel="noopener" class="btn btn-soft btn-sm" title="Nomor: ${escapeHtml(p.surat_rekom_smp_nomor || '-')}">📄 Surat Rekom SMP (PDF) ↗</a>` : ''}
             ${!admin ? `<a href="${escapeHtml(linkWADirect)}" target="_blank" rel="noopener" class="btn btn-success btn-sm btn-direct-wa-card" data-id="${p.id}">📲 WA Admin</a>` : ''}
             <button type="button" class="btn btn-soft btn-sm btn-salin-wa-lomba" data-id="${p.id}">${admin ? '📋 Salin Info WA' : '📋 Salin WA'}</button>
           </div>
@@ -1590,6 +1773,12 @@ function renderPengajuanLomba() {
             ${bisaEditPelatih ? `
               <button type="button" class="btn btn-primary btn-sm btn-edit-pengajuan" data-id="${p.id}">✏️ ${p.status === 'revisi' ? 'Perbaiki & Kirim Ulang' : 'Edit'}</button>
               <button type="button" class="btn btn-danger btn-sm btn-hapus-pengajuan" data-id="${p.id}">Batalkan</button>
+            ` : ''}
+
+            ${bisaBuatSuratRekom ? `
+              <button type="button" class="btn btn-soft btn-sm btn-buat-surat-rekom" data-id="${p.id}">
+                📄 ${suratSmaSafe || suratSmpSafe ? 'Buat Ulang Surat Rekom' : 'Buat Surat Rekomendasi'}
+              </button>
             ` : ''}
 
             ${bisaLaporHasilPelatih ? `
@@ -1869,6 +2058,110 @@ export function initPengajuanLombaModule(context) {
       navigator.clipboard.writeText(teks).catch(() => {});
     }
     showToast('Membuka WhatsApp Admin Bina Prestasi...');
+  });
+
+  // Modal Surat Rekomendasi / Keterangan Aktif Sekolah (Drive PDF)
+  const tutupSurat = () => $('modalSuratRekomendasi')?.classList.add('hidden');
+  $('btnTutupModalSurat')?.addEventListener('click', tutupSurat);
+  $('btnBatalSurat')?.addEventListener('click', tutupSurat);
+  $('modalSuratRekomendasi')?.addEventListener('click', (e) => {
+    if (e.target === $('modalSuratRekomendasi')) tutupSurat();
+  });
+
+  $('srTemplateJenjang')?.addEventListener('change', (e) => {
+    isiFieldSuratSesuaiJenjang(e.target.value);
+  });
+
+  $('formSuratRekomendasi')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!activeSuratPengajuan) return;
+    if (!GAS_WEBAPP_URL) {
+      return alert('URL Google Apps Script tidak ditemukan di js/config.js.');
+    }
+
+    const p = activeSuratPengajuan;
+    const unit = $('srTemplateJenjang').value; // 'SMA' atau 'SMP'
+    const kodeForm = unit === 'SMP' ? 'SKET_SMP' : 'SKET_SMA';
+    const nomorSurat = $('srNomorSurat').value.trim();
+    const tanggalSuratISO = $('srTanggalSurat').value || getTodayISO();
+    const tahunPelajaran = $('srTahunPelajaran').value.trim() || '2026/2027';
+    const namaLomba = $('srNamaLomba').value.trim();
+    const penyelenggara = $('srPenyelenggara').value.trim();
+    const tanggalLomba = $('srTanggalLomba').value.trim();
+    const listItems = $('srDaftarSantri').value
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\d+\.\s*/, '').trim())
+      .filter(Boolean);
+
+    if (listItems.length === 0) {
+      return alert('Daftar santri tidak boleh kosong.');
+    }
+
+    const btn = $('btnCetakSuratDrive');
+    const teksAsli = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '⏳ Membuat PDF di Drive...';
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error('Sesi login habis. Silakan login ulang.');
+      }
+
+      const safeLomba = namaLomba.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 42) || 'Lomba';
+      const namaFile = `Surat_Keterangan_Lomba_${unit}_${tanggalSuratISO}_${safeLomba}`;
+
+      const payload = {
+        action: 'generate_doc',
+        accessToken: session.access_token,
+        kodeForm,
+        namaFile,
+        listTag: '<<DAFTAR_SANTRI>>',
+        listItems,
+        fields: {
+          NOMOR_SURAT: nomorSurat,
+          TAHUN_PELAJARAN: tahunPelajaran,
+          NAMA_LOMBA: namaLomba,
+          PENYELENGGARA: penyelenggara,
+          TANGGAL_LOMBA: tanggalLomba,
+          TANGGAL_SURAT: formatTanggalPanjangID(tanggalSuratISO)
+        }
+      };
+
+      const res = await fetch(GAS_WEBAPP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      const hasil = await res.json();
+      if (hasil.status !== 'success' || !hasil.pdfUrl) {
+        throw new Error(hasil.message || 'Gagal menghasilkan PDF di Google Drive.');
+      }
+
+      // Simpan tautan PDF surat ke Supabase agar Pelatih, Admin & Kepsek langsung bisa mengunduhnya
+      const updateCols = unit === 'SMP'
+        ? { surat_rekom_smp_url: hasil.pdfUrl, surat_rekom_smp_nomor: nomorSurat }
+        : { surat_rekom_sma_url: hasil.pdfUrl, surat_rekom_sma_nomor: nomorSurat };
+
+      const { error: errUp } = await supabase
+        .from('pengajuan_lomba')
+        .update({ ...updateCols, updated_at: new Date().toISOString() })
+        .eq('id', p.id);
+      if (errUp) throw errUp;
+
+      if ($('srHasilDriveLink')) $('srHasilDriveLink').href = hasil.pdfUrl;
+      $('srHasilDriveBox')?.classList.remove('hidden');
+
+      showToast(`Surat Rekomendasi ${unit} berhasil disimpan ke Google Drive!`);
+      window.open(hasil.pdfUrl, '_blank', 'noopener');
+      await muatPengajuanLomba();
+      activeSuratPengajuan = cachedPengajuan.find((x) => x.id === p.id) || p;
+    } catch (err) {
+      alert('Gagal membuat Surat Rekomendasi:\n' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = teksAsli;
+    }
   });
 
   // Modal Laporan Hasil & Prestasi
@@ -2304,6 +2597,13 @@ export function initPengajuanLombaModule(context) {
     if (btnWA) {
       const p = cachedPengajuan.find((x) => x.id === Number(btnWA.dataset.id));
       if (p) await salinInfoWALomba(p);
+      return;
+    }
+
+    const btnSurat = e.target.closest('.btn-buat-surat-rekom');
+    if (btnSurat) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnSurat.dataset.id));
+      if (p) bukaModalSuratRekomendasi(p);
       return;
     }
 
