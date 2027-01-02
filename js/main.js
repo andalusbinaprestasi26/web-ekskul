@@ -13,6 +13,13 @@ const VIEW_META = {
   viewBinaPrestasi: ['Lomba & Prestasi', 'Info & pengajuan lomba, program tahunan & arsip prestasi santri']
 };
 
+const VIEW_META_KEPSEK = {
+  viewDashboard: ['Dashboard Pimpinan', 'Pemantauan eksekutif ekstrakurikuler, kehadiran & prestasi santri'],
+  viewRiwayat: ['Rekap & Validasi Jurnal', 'Pantau kehadiran pelatih, persetujuan jurnal & cetak laporan resmi'],
+  viewJadwal: ['Jadwal Ekstrakurikuler', 'Pantau jadwal latihan, pembina aktif & cetak Form 03.02'],
+  viewBinaPrestasi: ['Lomba & Prestasi', 'Persetujuan (ACC) pengajuan lomba, program tahunan & arsip prestasi']
+};
+
 const BULAN_NAMA_ID = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
@@ -31,7 +38,58 @@ let modulesInitialized = false;
 let loginMode = 'pelatih';
 let activeUser = null;
 let activeProfile = null;
+let isKepsekMode = false;
 let daftarPelatihCache = [];
+
+function deteksiModeKepsek(user, profile) {
+  const jab = (user?.user_metadata?.jabatan || profile?.jabatan || '').trim();
+  return profile?.role === 'admin' && /kepala\s*sekolah|pimpinan/i.test(jab);
+}
+
+function terapkanModeKepsekUI(user, profile) {
+  const jab = (user?.user_metadata?.jabatan || profile?.jabatan || '').trim();
+  isKepsekMode = deteksiModeKepsek(user, profile);
+
+  document.body.classList.toggle('mode-kepsek', isKepsekMode);
+  $('userRoleBadge').textContent = jab || profile.role;
+
+  if (!isKepsekMode) {
+    $('bannerKepsekMode')?.remove();
+    return;
+  }
+
+  // Sesuaikan label menu & tombol cepat agar ramah Pimpinan
+  const navJadwalLabel = document.querySelector('.nav-item[data-view="viewJadwal"] span:last-child');
+  if (navJadwalLabel) navJadwalLabel.textContent = 'Jadwal Ekskul';
+
+  const quickJadwal = document.querySelector('.quick-btn[data-goto="viewJadwal"]');
+  if (quickJadwal) {
+    const st = quickJadwal.querySelector('strong');
+    const sm = quickJadwal.querySelector('small');
+    if (st) st.textContent = 'Jadwal Kegiatan Ekskul';
+    if (sm) sm.textContent = 'Pantau jadwal latihan, pembina & cetak Form 03.02';
+  }
+
+  // Pasang banner eksekutif di bagian atas Dashboard
+  const dash = $('viewDashboard');
+  if (dash && !$('bannerKepsekMode')) {
+    const banner = document.createElement('div');
+    banner.id = 'bannerKepsekMode';
+    banner.className = 'kepsek-banner';
+    banner.innerHTML = `
+      <div>
+        <h3>🎓 Mode Pimpinan — ${escapeHtml(jab || 'Kepala Sekolah')}</h3>
+        <p>Selamat datang, <strong>${escapeHtml(profile.nama_lengkap)}</strong>. Akses difokuskan untuk pemantauan, persetujuan (ACC) jurnal &amp; lomba, serta cetak laporan resmi tanpa risiko mengubah master data.</p>
+      </div>
+      <span class="kepsek-pill">👁️ Pantau • ✓ ACC • 🖨️ Cetak</span>
+    `;
+    dash.prepend(banner);
+  }
+
+  const [title, subtitle] = VIEW_META_KEPSEK.viewDashboard;
+  $('pageTitle').textContent = title;
+  $('pageSubtitle').textContent = subtitle;
+}
 
 function saringDaftarPelatih(list, keyword) {
   const qRaw = (keyword || '').trim().toLowerCase();
@@ -104,6 +162,10 @@ function renderDropdownPelatih(selectEl, hintEl, keyword = '', placeholder = '--
 }
 
 function switchView(viewId) {
+  if (isKepsekMode && (viewId === 'viewInputJurnal' || viewId === 'viewPendaftaran')) {
+    viewId = 'viewDashboard';
+  }
+
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewId));
   document.querySelectorAll('.view-section').forEach((sec) => {
     const show = sec.id === viewId;
@@ -111,12 +173,13 @@ function switchView(viewId) {
     sec.classList.toggle('hidden', !show);
   });
 
-  const [title, subtitle] = VIEW_META[viewId] || ['Portal Ekstrakurikuler', ''];
+  const metaMap = isKepsekMode ? VIEW_META_KEPSEK : VIEW_META;
+  const [title, subtitle] = metaMap[viewId] || VIEW_META[viewId] || ['Portal Ekstrakurikuler', ''];
   $('pageTitle').textContent = title;
   $('pageSubtitle').textContent = subtitle;
 
-  // Muat ulang data sandi pelatih otomatis saat Admin membuka tab Jadwal & Master Data
-  if (viewId === 'viewJadwal' && activeProfile?.role === 'admin') {
+  // Muat ulang data sandi pelatih otomatis saat Admin operasional membuka tab Jadwal & Master Data
+  if (viewId === 'viewJadwal' && activeProfile?.role === 'admin' && !isKepsekMode) {
     jadwalMod.muatAkunPelatihAdmin?.();
   }
 
@@ -470,13 +533,15 @@ async function masukKeAplikasi(user) {
   $('appSection').classList.remove('hidden');
 
   $('userNameDisplay').textContent = profile.nama_lengkap;
-  $('userRoleBadge').textContent = profile.role;
   $('userAvatarInitial').textContent = (profile.nama_lengkap || 'U').charAt(0).toUpperCase();
 
   const isAdmin = profile.role === 'admin';
   document.querySelectorAll('.admin-only').forEach((el) => {
     el.classList.toggle('hidden', !isAdmin);
   });
+
+  // Aktifkan mode khusus Kepala Sekolah jika jabatan = Kepala Sekolah / Pimpinan
+  terapkanModeKepsekUI(user, profile);
 
   const banner = $('bannerGantiSandi');
   if (banner) {
@@ -498,22 +563,35 @@ async function masukKeAplikasi(user) {
     modulesInitialized = true;
   }
 
-  deteksiLokasiGPS();
-  await Promise.all([
+  if (!isKepsekMode) {
+    deteksiLokasiGPS();
+  }
+
+  const tugasMuat = [
     muatDashboardKPI(),
     muatDropdownEkskul(),
     muatRiwayat(),
     jadwalMod.muatJadwal(),
-    jadwalMod.muatMasterAdmin(),
-    jadwalMod.muatAkunPelatihAdmin?.(),
-    jadwalMod.muatPendaftaran(),
     muatProgramLomba(),
     muatDaftarPrestasi(),
     muatPengajuanLomba()
-  ]);
+  ];
+
+  // Hanya Admin operasional yang perlu memuat master data, akun pelatih & pendaftaran santri
+  if (!isKepsekMode) {
+    tugasMuat.push(
+      jadwalMod.muatMasterAdmin(),
+      jadwalMod.muatAkunPelatihAdmin?.(),
+      jadwalMod.muatPendaftaran()
+    );
+  }
+
+  await Promise.all(tugasMuat);
 }
 
 function tampilkanLogin() {
+  document.body.classList.remove('mode-kepsek');
+  isKepsekMode = false;
   $('loginSection').classList.remove('hidden');
   $('appSection').classList.add('hidden');
   if ($('cariLoginPelatih')) $('cariLoginPelatih').value = '';
@@ -566,7 +644,7 @@ $('btnCopyDaftarLink').addEventListener('click', async () => {
 // Event Listener Modal Lupa Kata Sandi (Halaman Login Depan)
 $('btnBukaLupaSandi')?.addEventListener('click', () => {
   if (loginMode === 'admin') {
-    alert('Untuk reset kata sandi Admin, silakan ubah langsung melalui dashboard Supabase → Authentication → Users.');
+    alert('Untuk reset kata sandi Admin / Kepala Sekolah, silakan hubungi Admin Bina Prestasi atau ubah lewat Supabase.');
     return;
   }
   bukaModalLupaSandi();
@@ -682,9 +760,9 @@ $('formGantiSandi')?.addEventListener('submit', async (e) => {
     if (activeProfile) activeProfile.sudah_ganti_sandi = true;
     $('bannerGantiSandi')?.classList.add('hidden');
     tutupModalGantiSandi();
-    showToast('Kata sandi berhasil diperbarui & tercatat di Admin!');
+    showToast('Kata sandi berhasil diperbarui!');
 
-    if (activeProfile?.role === 'admin') {
+    if (activeProfile?.role === 'admin' && !isKepsekMode) {
       await jadwalMod.muatAkunPelatihAdmin?.();
     }
   } catch (err) {
@@ -709,7 +787,7 @@ $('loginForm').addEventListener('submit', async (e) => {
   if (!email) {
     errEl.textContent = loginMode === 'pelatih'
       ? 'Silakan pilih nama pelatih terlebih dahulu.'
-      : 'Silakan masukkan email admin.';
+      : 'Silakan masukkan email admin / kepala sekolah.';
     errEl.classList.remove('hidden');
     return;
   }
