@@ -561,7 +561,7 @@ export async function muatMasterAdmin() {
 
   const [{ data: ekskul }, { data: pelatih }, { data: siswa }] = await Promise.all([
     supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true).order('nama_ekskul'),
-    supabase.from('profiles').select('id, nama_lengkap, email').order('nama_lengkap'),
+    supabase.from('profiles').select('id, nama_lengkap, email').neq('role', 'nonaktif').order('nama_lengkap'),
     supabase.from('siswa').select('id, nama_siswa, kelas').eq('aktif', true).order('nama_siswa')
   ]);
 
@@ -658,6 +658,9 @@ export async function muatAkunPelatihAdmin() {
               </button>
               <button type="button" class="btn ${a.minta_reset_sandi ? 'btn-primary' : 'btn-soft'} btn-sm btn-reset-sandi" data-id="${escapeHtml(a.id)}" data-nama="${escapeHtml(a.nama_lengkap)}">
                 🔄 Reset Sandi
+              </button>
+              <button type="button" class="btn btn-danger btn-sm btn-hapus-pelatih" data-id="${escapeHtml(a.id)}" data-nama="${escapeHtml(a.nama_lengkap)}" title="Hapus akun pelatih">
+                🗑️ Hapus
               </button>
             </div>
           </td>
@@ -1429,7 +1432,7 @@ export function initJadwalModule(context) {
     }
   });
 
-  // Refresh, Edit Nama & Reset Kata Sandi Pelatih (Khusus Admin)
+  // Refresh, Edit Nama, Hapus & Reset Kata Sandi Pelatih (Khusus Admin)
   $('btnMuatAkunPelatih')?.addEventListener('click', muatAkunPelatihAdmin);
   $('tabelAkunPelatihBody')?.addEventListener('click', async (e) => {
     const btnEditNama = e.target.closest('.btn-edit-nama-pelatih');
@@ -1453,6 +1456,35 @@ export function initJadwalModule(context) {
       if (error) return alert('Gagal mengubah nama pelatih: ' + error.message);
       showToast(`Nama pelatih diperbarui menjadi "${bersih}".`);
       await Promise.all([muatAkunPelatihAdmin(), muatJadwal(), muatMasterAdmin()]);
+      return;
+    }
+
+    const btnHapus = e.target.closest('.btn-hapus-pelatih');
+    if (btnHapus) {
+      const nama = btnHapus.dataset.nama || 'pelatih ini';
+      const konfirmasi = confirm(
+        `Hapus akun pelatih "${nama}"?\n\n` +
+        `• Jika belum punya riwayat jurnal: akun dihapus permanen.\n` +
+        `• Jika sudah pernah mengisi jurnal: akun dinonaktifkan (tidak bisa login & hilang dari daftar), tetapi riwayat jurnal/honor lama tetap aman.`
+      );
+      if (!konfirmasi) return;
+
+      btnHapus.disabled = true;
+      btnHapus.textContent = 'Menghapus...';
+
+      const { data: hasil, error } = await supabase.rpc('admin_hapus_akun_pelatih', {
+        p_pelatih_id: btnHapus.dataset.id
+      });
+
+      if (error) {
+        btnHapus.disabled = false;
+        btnHapus.textContent = '🗑️ Hapus';
+        return alert('Gagal menghapus akun pelatih: ' + error.message);
+      }
+
+      showToast(hasil?.message || `Akun pelatih "${nama}" berhasil dihapus.`);
+      await Promise.all([muatAkunPelatihAdmin(), muatJadwal(), muatMasterAdmin()]);
+      ctx.onMasterChanged();
       return;
     }
 
