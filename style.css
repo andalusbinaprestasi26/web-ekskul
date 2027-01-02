@@ -1347,57 +1347,401 @@ tbody tr:last-child td {
     right: 14px;
 
 /* ==========================================================================
-   MODE KHUSUS KEPALA SEKOLAH (MONITORING, ACC & CETAK LAPORAN)
+   MODE KHUSUS KEPALA SEKOLAH — MINIMALIS & FOKUS PERSETUJUAN (APPROVAL HUB)
    Aktif otomatis saat body memiliki class .mode-kepsek
    ========================================================================== */
-body.mode-kepsek .role-pill {
-  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
-  color: #92400e;
-  border-color: #f59e0b;
+body.mode-kepsek {
+  background: #f8fafc !important;
+  color: #0f172a;
 }
 
-/* Sembunyikan menu input & administrasi teknis harian */
-body.mode-kepsek .nav-item[data-view="viewInputJurnal"],
-body.mode-kepsek .nav-item[data-view="viewPendaftaran"],
-body.mode-kepsek .quick-btn[data-goto="viewInputJurnal"],
-body.mode-kepsek .sidebar-footer a[href="rapat-admin.html"],
-body.mode-kepsek .sidebar-footer a[href="daftar.html"],
-body.mode-kepsek #btnCopyDaftarLink {
+/* Hilangkan sidebar & topbar bawaan, diganti header minimalis di atas */
+body.mode-kepsek .sidebar,
+body.mode-kepsek .sidebar-backdrop,
+body.mode-kepsek .topbar {
   display: none !important;
 }
 
-/* Jadwal: Hanya tampil tabel jadwal & Cetak 03.02 (tanpa ubah/hapus master data) */
+body.mode-kepsek .app-shell {
+  display: block !important;
+}
+
+body.mode-kepsek .main-wrap {
+  margin-left: 0 !important;
+  width: 100% !important;
+  min-height: 100vh;
+}
+
+body.mode-kepsek .content-area {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 16px 56px !important;
+}
+
+/* Header Minimalis Khusus Kepala Sekolah */
+.kepsek-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.kepsek-topbar-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kepsek-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kepsek-brand img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.kepsek-brand-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.15;
+}
+
+.kepsek-brand-sub {
+  font-size: 0.75rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.kepsek-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 12px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.kepsek-nav-btn {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.83rem;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.kepsek-nav-btn:hover {
+  color: #0f172a;
+}
+
+.kepsek-nav-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.kepsek-count-dot {
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kepsek-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kepsek-icon-pill {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.kepsek-icon-pill:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+/* Dashboard Minimalis: Sembunyikan widget ramai secara default (bisa dibuka via tombol toggle) */
+body.mode-kepsek #viewDashboard .stats-grid,
+body.mode-kepsek #viewDashboard #dashChartsWrap,
+body.mode-kepsek #viewDashboard > .grid-2 {
+  display: none;
+}
+
+body.mode-kepsek.kepsek-show-stats #viewDashboard .stats-grid {
+  display: grid;
+  margin-top: 16px;
+}
+
+body.mode-kepsek.kepsek-show-stats #viewDashboard #dashChartsWrap {
+  display: grid;
+}
+
+/* Kartu & Antrean Persetujuan Minimalis */
+.kepsek-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.kepsek-hero h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+
+.kepsek-hero p {
+  margin: 3px 0 0;
+  font-size: 0.86rem;
+  color: #64748b;
+}
+
+.kepsek-tabs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 640px) {
+  .kepsek-tabs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kepsek-tab-card {
+  text-align: left;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kepsek-tab-card:hover {
+  border-color: #cbd5e1;
+}
+
+.kepsek-tab-card.active {
+  border-color: #0f172a;
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+.kepsek-tab-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #64748b;
+  display: block;
+}
+
+.kepsek-tab-sub {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  display: block;
+  margin-top: 2px;
+}
+
+.kepsek-tab-num {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1;
+}
+
+.kepsek-tab-num.has-pending {
+  color: #d97706;
+}
+
+.kepsek-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kepsek-item {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 18px 20px;
+  transition: border-color 0.15s ease;
+}
+
+.kepsek-item:hover {
+  border-color: #cbd5e1;
+}
+
+.kepsek-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.kepsek-item-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.kepsek-item-meta {
+  font-size: 0.83rem;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.kepsek-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.kepsek-chip {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #334155;
+  background: #f1f5f9;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.kepsek-details {
+  margin-top: 10px;
+  font-size: 0.84rem;
+  color: #334155;
+}
+
+.kepsek-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #2563eb;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kepsek-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.kepsek-details-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  line-height: 1.55;
+}
+
+.kepsek-item-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kepsek-empty {
+  text-align: center;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 34px 20px;
+  color: #64748b;
+}
+
+.kepsek-empty strong {
+  display: block;
+  color: #0f172a;
+  font-size: 0.98rem;
+  margin-bottom: 4px;
+}
+
+.kepsek-stats-toggle-row {
+  margin-top: 18px;
+  display: flex;
+  justify-content: center;
+}
+
+/* Penyesuaian halus tampilan bersih pada tab lain di Mode Kepala Sekolah */
+body.mode-kepsek .card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  border-color: #e2e8f0 !important;
+}
+
+/* Sembunyikan menu/panel operasional admin & pelatih */
 body.mode-kepsek #viewJadwal > .admin-only,
 body.mode-kepsek #viewJadwal thead th.admin-only,
 body.mode-kepsek #viewJadwal tbody td:nth-child(9),
 body.mode-kepsek #viewJadwal .btn-lepas-pelatih,
-body.mode-kepsek #viewJadwal .btn-pilih-tugaskan {
-  display: none !important;
-}
-
-/* Riwayat: Cegah tombol hapus jurnal muncul di mode Kepala Sekolah */
+body.mode-kepsek #viewJadwal .btn-pilih-tugaskan,
 body.mode-kepsek #daftarRiwayatJurnal .btn-hapus-jurnal,
-body.mode-kepsek #daftarRiwayatJurnal .btn-delete-jurnal {
-  display: none !important;
-}
-
-/* Program Lomba (03.07) & Daftar Prestasi (03.08): Read-Only + Cetak/Excel */
+body.mode-kepsek #daftarRiwayatJurnal .btn-delete-jurnal,
 body.mode-kepsek #subProgramLomba > .card.admin-only,
 body.mode-kepsek #subDaftarPrestasi > .card.admin-only,
 body.mode-kepsek #subProgramLomba table thead th.admin-only,
 body.mode-kepsek #subProgramLomba table tbody td:nth-child(16),
 body.mode-kepsek #subDaftarPrestasi table thead th.admin-only,
-body.mode-kepsek #subDaftarPrestasi table tbody td:nth-child(8) {
-  display: none !important;
-}
-
-/* Info & Pengajuan Lomba: Fokus pantau & ACC/Revisi/Tolak (tanpa posting/edit/hapus) */
-body.mode-kepsek #btnBukaModalInfoLomba,
+body.mode-kepsek #subDaftarPrestasi table tbody td:nth-child(8),
+body.mode-kepsek #subPengajuanLomba > .card:first-child,
 body.mode-kepsek #btnAjukanLombaMandiri,
-body.mode-kepsek #gridInfoLomba .btn-ajukan-dari-info,
-body.mode-kepsek #gridInfoLomba .btn-edit-info-lomba,
-body.mode-kepsek #gridInfoLomba .btn-toggle-info-lomba,
-body.mode-kepsek #gridInfoLomba .btn-hapus-info-lomba,
 body.mode-kepsek #listPengajuanLomba .btn-edit-pengajuan,
 body.mode-kepsek #listPengajuanLomba .btn-hapus-pengajuan,
 body.mode-kepsek #listPengajuanLomba .btn-ke-program-lomba,
@@ -1405,45 +1749,4 @@ body.mode-kepsek #listPengajuanLomba .btn-catat-prestasi-santri,
 body.mode-kepsek #listPengajuanLomba table th:nth-child(6),
 body.mode-kepsek #listPengajuanLomba table td:nth-child(6) {
   display: none !important;
-}
-
-/* Banner eksekutif khusus Kepala Sekolah */
-.kepsek-banner {
-  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 58%, #0d9488 100%);
-  color: #ffffff;
-  border: 0;
-  border-radius: var(--radius);
-  padding: 16px 20px;
-  margin-bottom: 18px;
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.kepsek-banner h3 {
-  color: #ffffff;
-  margin: 0 0 3px;
-  font-size: 1.05rem;
-}
-.kepsek-banner p {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 0.85rem;
-}
-.kepsek-pill {
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  color: #ffffff;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-    bottom: 14px;
-    max-width: none;
-    text-align: center;
-  }
 }
