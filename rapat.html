@@ -5,30 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Presensi Rapat Pelatih — Al-Andalus</title>
   <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <style>
-    body { background: #f8fafc; }
+    body { background: var(--bg, #f1f6fd); }
     .rapat-shell { max-width: 560px; margin: 20px auto; padding: 0 14px 42px; }
     .rapat-header { text-align: center; margin-bottom: 16px; }
-    .rapat-header img { width: 56px; height: 56px; object-fit: contain; margin-bottom: 8px; }
-    .rapat-meta { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.9rem; }
+    .rapat-header img { width: 58px; height: 58px; object-fit: contain; margin-bottom: 8px; }
+    .rapat-header h2 { color: #1e3a8a; font-weight: 800; }
+    .rapat-meta { background: linear-gradient(135deg, #eff6ff 0%, #f0fdfa 100%); border: 1px solid #bfdbfe; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.9rem; }
     .rapat-meta div { margin-bottom: 4px; }
     .rapat-meta div:last-child { margin-bottom: 0; }
     .status-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .status-row label { flex: 1; min-width: 90px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 10px; cursor: pointer; font-weight: 600; background: #fff; }
-    .status-row input { width: auto; margin: 0; }
-    .gps-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.84rem; border: 1px solid #cbd5e1; background: #f8fafc; }
+    .status-row label { flex: 1; min-width: 90px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1.5px solid var(--border-strong, #c3d5ee); border-radius: 10px; cursor: pointer; font-weight: 700; background: #fff; }
+    .status-row input { width: auto; margin: 0; accent-color: #2563eb; }
+    .gps-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.84rem; border: 1px solid #cbd5e1; background: #f8fafc; }
     .gps-box.gps-loading { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
-    .gps-box.gps-ready { background: #f0fdf4; border-color: #86efac; color: #166534; }
+    .gps-box.gps-ready { background: #ecfdf5; border-color: #86efac; color: #065f46; }
     .gps-box.gps-error { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
-    .cam-stage { position: relative; border-radius: 12px; overflow: hidden; background: #0f172a; border: 1px solid #cbd5e1; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; }
+    .cam-stage { position: relative; border-radius: 12px; overflow: hidden; background: #0f172a; border: 2px solid #bfdbfe; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; }
     .cam-stage video, .cam-stage img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .cam-stage video.mirror { transform: scaleX(-1); }
     .cam-placeholder { color: #cbd5e1; text-align: center; padding: 20px; font-size: 0.88rem; }
-    .cam-badge { position: absolute; top: 8px; left: 8px; background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 0.74rem; padding: 3px 8px; border-radius: 999px; font-weight: 600; }
+    .cam-badge { position: absolute; top: 8px; left: 8px; background: rgba(37, 99, 235, 0.85); color: #fff; font-size: 0.74rem; padding: 3px 9px; border-radius: 999px; font-weight: 700; }
     .cam-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .cam-controls button { flex: 1; min-width: 120px; }
-    .ttd-box { position: relative; border: 1.5px dashed #94a3b8; border-radius: 10px; background: #fff; height: 170px; touch-action: none; }
+    .ttd-box { position: relative; border: 2px dashed #93c5fd; border-radius: 12px; background: #fff; height: 170px; touch-action: none; }
     .ttd-box canvas { width: 100%; height: 100%; display: block; border-radius: 10px; }
     .ttd-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #94a3b8; pointer-events: none; font-size: 0.88rem; }
     .sukses-box { text-align: center; padding: 28px 18px; }
@@ -72,7 +76,17 @@
 
         <div class="form-group">
           <label for="cariNamaPelatihRapat">Cari &amp; Pilih Nama Pelatih *</label>
-          <input type="search" id="cariNamaPelatihRapat" placeholder="Ketik minimal 3 huruf nama Anda..." autocomplete="off" style="margin-bottom:8px;" />
+          <input
+            type="text"
+            inputmode="search"
+            id="cariNamaPelatihRapat"
+            name="cari_pelatih_rapat_noop"
+            placeholder="Ketik minimal 3 huruf nama Anda..."
+            autocomplete="off"
+            readonly
+            onfocus="this.removeAttribute('readonly')"
+            style="margin-bottom:8px;"
+          />
           <div id="hintCariPelatihRapat" class="muted hidden" style="font-size:0.8rem; margin-bottom:6px;"></div>
           <select id="selectPelatihRapat" required>
             <option value="">-- Memuat daftar pelatih... --</option>
@@ -90,7 +104,7 @@
           </div>
         </div>
 
-        <div id="infoEkskulTerpilih" class="muted hidden" style="font-size:0.85rem; margin:-6px 0 14px; background:#f8fafc; padding:8px 10px; border-radius:8px; border:1px solid #e2e8f0;"></div>
+        <div id="infoEkskulTerpilih" class="muted hidden" style="font-size:0.85rem; margin:-6px 0 14px; background:#eff6ff; color:#1e40af; padding:8px 10px; border-radius:8px; border:1px solid #bfdbfe;"></div>
 
         <div class="form-group">
           <label>Status Kehadiran *</label>
@@ -122,13 +136,13 @@
             <button type="button" id="btnBalikKameraRapat" class="btn btn-soft btn-sm hidden">🔄 Putar Kamera</button>
             <button type="button" id="btnUlangFotoRapat" class="btn btn-soft btn-sm hidden">🔁 Foto Ulang</button>
           </div>
-          <div id="statusFotoRapat" class="muted" style="font-size:0.8rem; margin-top:6px;">Izinkan akses kamera &amp; lokasi. Foto otomatis berstempel nama, waktu WIB &amp; GPS.</div>
+          <div id="statusFotoRapat" class="muted" style="font-size:0.8rem; margin-top:6px;">Izinkan akses kamera &amp; lokasi. Foto otomatis tersimpan ke Drive berstempel nama, waktu WIB &amp; GPS.</div>
         </div>
 
         <div id="wrapTtdRapat" class="form-group">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <label style="margin:0;">Tanda Tangan Digital *</label>
-            <button type="button" id="btnHapusTtdRapat" class="btn btn-soft btn-sm">Ulangi TTD</button>
+            <button type="button" id="btnHapusTtdRapat" class="btn btn-ghost btn-sm">Ulangi TTD</button>
           </div>
           <div class="ttd-box">
             <canvas id="ttdRapatCanvas"></canvas>
@@ -136,7 +150,7 @@
           </div>
         </div>
 
-        <button type="submit" id="btnKirimPresensiRapat" class="btn btn-primary btn-block">✓ Kirim Presensi Rapat</button>
+        <button type="submit" id="btnKirimPresensiRapat" class="btn btn-primary btn-lg btn-block shadow-btn">✓ Kirim Presensi Rapat</button>
       </form>
     </div>
 
@@ -154,7 +168,13 @@
   <div id="toast" class="toast hidden"></div>
 
   <script type="module">
-    import { supabase, $, escapeHtml, showToast, SignaturePad, formatTanggalSingkatID, formatWaktuWIB } from './js/config.js';
+    import * as cfg from './js/config.js';
+    const { supabase, $, escapeHtml, showToast, SignaturePad, formatTanggalSingkatID, formatWaktuWIB } = cfg;
+
+    // Ambil URL Google Apps Script otomatis dari js/config.js untuk simpan foto rapat ke Google Drive
+    const GAS_WEBAPP_URL = Object.values(cfg).find(
+      (v) => typeof v === 'string' && v.includes('script.google.com/macros/s/')
+    ) || '';
 
     const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -163,14 +183,12 @@
     let daftarPelatih = [];
     let sigPad = null;
 
-    // State Kamera Langsung
     let cameraStream = null;
-    let facingMode = 'user'; // 'user' = kamera depan, 'environment' = kamera belakang
+    let facingMode = 'user';
     let rawSnapshotDataUrl = null;
     let watermarkedFotoDataUrl = null;
     let snapshotTime = null;
 
-    // State GPS Otomatis
     let gpsState = { ready: false, lat: null, lng: null, address: 'Lokasi belum terdeteksi' };
 
     function formatHariTanggalID(isoDate) {
@@ -243,7 +261,6 @@
           resolve();
         };
 
-        // Coba akurasi tinggi dulu; jika timeout di dalam ruangan, otomatis fallback ke lokasi jaringan/Wi-Fi
         navigator.geolocation.getCurrentPosition(
           onSuccess,
           (err) => {
@@ -359,11 +376,11 @@
             : 'GPS: Lokasi belum terdeteksi';
           ctx.fillText(barisGps.slice(0, 74), 12, h - 9);
 
-          watermarkedFotoDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          watermarkedFotoDataUrl = canvas.toDataURL('image/jpeg', 0.74);
           $('imgHasilFotoRapat').src = watermarkedFotoDataUrl;
           $('imgHasilFotoRapat').classList.remove('hidden');
           const kb = Math.round((watermarkedFotoDataUrl.length * 3) / 4 / 1024);
-          $('statusFotoRapat').textContent = `✓ Foto kamera langsung siap dikirim (${kb} KB) — sudah berstempel waktu WIB & lokasi GPS.`;
+          $('statusFotoRapat').textContent = `✓ Foto siap dikirim (${kb} KB) — akan diunggah otomatis ke Google Drive.`;
           resolve();
         };
         img.src = rawSnapshotDataUrl;
@@ -412,6 +429,33 @@
       bukaKameraLangsung();
     }
 
+    async function unggahFotoKeDrive(rapatId, namaPelatih, dataUrl) {
+      if (!GAS_WEBAPP_URL || !dataUrl || !dataUrl.includes('base64,')) return dataUrl;
+      try {
+        const namaSafe = (namaPelatih || 'Pelatih').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_').slice(0, 32);
+        const res = await fetch(GAS_WEBAPP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'upload_foto_rapat',
+            rapatId,
+            judulRapat: getJudulRapatAktif(),
+            namaPelatih,
+            mimeType: 'image/jpeg',
+            fileName: `Rapat_${rapatId}_${namaSafe}_${Date.now()}.jpg`,
+            base64Data: dataUrl.split(',')[1]
+          })
+        });
+        const hasil = await res.json();
+        if (hasil.status === 'success' && hasil.imageUrl) {
+          return hasil.imageUrl;
+        }
+      } catch (err) {
+        console.warn('Fallback simpan foto lokal karena upload Drive gagal:', err);
+      }
+      return dataUrl;
+    }
+
     function renderInfoRapat() {
       const id = Number($('selectRapatAktif').value);
       const r = daftarRapat.find((x) => x.id === id);
@@ -450,7 +494,7 @@
         hint.classList.remove('hidden');
       } else if (aktif && list.length === 1) {
         hint.textContent = '✓ Nama ditemukan & otomatis dipilih.';
-        hint.style.color = '#0f766e';
+        hint.style.color = '#059669';
         hint.classList.remove('hidden');
       } else {
         hint.classList.add('hidden');
@@ -536,7 +580,6 @@
       renderDropdownPelatih('');
       updateStatusUI();
 
-      // Langsung otomatis buka lokasi GPS & kamera saat halaman siap
       deteksiLokasiOtomatis();
       bukaKameraLangsung();
 
@@ -621,9 +664,15 @@
 
         const btn = $('btnKirimPresensiRapat');
         btn.disabled = true;
-        btn.textContent = 'Menyimpan presensi, foto & GPS...';
 
         try {
+          let fotoUrlFinal = null;
+          if (status === 'Hadir' && watermarkedFotoDataUrl) {
+            btn.textContent = 'Mengunggah foto ke Google Drive...';
+            fotoUrlFinal = await unggahFotoKeDrive(rapatId, namaPelatih, watermarkedFotoDataUrl);
+          }
+
+          btn.textContent = 'Menyimpan presensi & TTD...';
           const { error } = await supabase.rpc('kirim_presensi_rapat', {
             p_rapat_id: rapatId,
             p_pelatih_id: pelatihId,
@@ -632,7 +681,7 @@
             p_status: status,
             p_keterangan: $('inputKeteranganRapat').value.trim() || null,
             p_ttd_data: status === 'Hadir' ? sigPad.toDataURL() : null,
-            p_foto_data: status === 'Hadir' ? watermarkedFotoDataUrl : null,
+            p_foto_data: fotoUrlFinal,
             p_lokasi_teks: gpsState.ready ? gpsState.address : null,
             p_latitude: gpsState.ready ? gpsState.lat : null,
             p_longitude: gpsState.ready ? gpsState.lng : null
