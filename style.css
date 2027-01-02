@@ -1345,6 +1345,103 @@ tbody tr:last-child td {
   .toast {
     left: 14px;
     right: 14px;
+
+/* ==========================================================================
+   MODE KHUSUS KEPALA SEKOLAH (MONITORING, ACC & CETAK LAPORAN)
+   Aktif otomatis saat body memiliki class .mode-kepsek
+   ========================================================================== */
+body.mode-kepsek .role-pill {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+/* Sembunyikan menu input & administrasi teknis harian */
+body.mode-kepsek .nav-item[data-view="viewInputJurnal"],
+body.mode-kepsek .nav-item[data-view="viewPendaftaran"],
+body.mode-kepsek .quick-btn[data-goto="viewInputJurnal"],
+body.mode-kepsek .sidebar-footer a[href="rapat-admin.html"],
+body.mode-kepsek .sidebar-footer a[href="daftar.html"],
+body.mode-kepsek #btnCopyDaftarLink {
+  display: none !important;
+}
+
+/* Jadwal: Hanya tampil tabel jadwal & Cetak 03.02 (tanpa ubah/hapus master data) */
+body.mode-kepsek #viewJadwal > .admin-only,
+body.mode-kepsek #viewJadwal thead th.admin-only,
+body.mode-kepsek #viewJadwal tbody td:nth-child(9),
+body.mode-kepsek #viewJadwal .btn-lepas-pelatih,
+body.mode-kepsek #viewJadwal .btn-pilih-tugaskan {
+  display: none !important;
+}
+
+/* Riwayat: Cegah tombol hapus jurnal muncul di mode Kepala Sekolah */
+body.mode-kepsek #daftarRiwayatJurnal .btn-hapus-jurnal,
+body.mode-kepsek #daftarRiwayatJurnal .btn-delete-jurnal {
+  display: none !important;
+}
+
+/* Program Lomba (03.07) & Daftar Prestasi (03.08): Read-Only + Cetak/Excel */
+body.mode-kepsek #subProgramLomba > .card.admin-only,
+body.mode-kepsek #subDaftarPrestasi > .card.admin-only,
+body.mode-kepsek #subProgramLomba table thead th.admin-only,
+body.mode-kepsek #subProgramLomba table tbody td:nth-child(16),
+body.mode-kepsek #subDaftarPrestasi table thead th.admin-only,
+body.mode-kepsek #subDaftarPrestasi table tbody td:nth-child(8) {
+  display: none !important;
+}
+
+/* Info & Pengajuan Lomba: Fokus pantau & ACC/Revisi/Tolak (tanpa posting/edit/hapus) */
+body.mode-kepsek #btnBukaModalInfoLomba,
+body.mode-kepsek #btnAjukanLombaMandiri,
+body.mode-kepsek #gridInfoLomba .btn-ajukan-dari-info,
+body.mode-kepsek #gridInfoLomba .btn-edit-info-lomba,
+body.mode-kepsek #gridInfoLomba .btn-toggle-info-lomba,
+body.mode-kepsek #gridInfoLomba .btn-hapus-info-lomba,
+body.mode-kepsek #listPengajuanLomba .btn-edit-pengajuan,
+body.mode-kepsek #listPengajuanLomba .btn-hapus-pengajuan,
+body.mode-kepsek #listPengajuanLomba .btn-ke-program-lomba,
+body.mode-kepsek #listPengajuanLomba .btn-catat-prestasi-santri,
+body.mode-kepsek #listPengajuanLomba table th:nth-child(6),
+body.mode-kepsek #listPengajuanLomba table td:nth-child(6) {
+  display: none !important;
+}
+
+/* Banner eksekutif khusus Kepala Sekolah */
+.kepsek-banner {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 58%, #0d9488 100%);
+  color: #ffffff;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.kepsek-banner h3 {
+  color: #ffffff;
+  margin: 0 0 3px;
+  font-size: 1.05rem;
+}
+.kepsek-banner p {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.85rem;
+}
+.kepsek-pill {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
     bottom: 14px;
     max-width: none;
     text-align: center;
