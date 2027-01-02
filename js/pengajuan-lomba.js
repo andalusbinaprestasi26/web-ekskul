@@ -1,4 +1,5 @@
 import * as cfg from './config.js';
+import { muatDaftarPrestasi } from './bina-prestasi.js';
 
 const { supabase, $, showToast, escapeHtml, getTodayISO, formatTanggalSingkatID, formatWaktuWIB } = cfg;
 
@@ -8,7 +9,7 @@ const GAS_WEBAPP_URL = Object.values(cfg).find(
 
 const WA_ADMIN_BINPRES = '6285657176295';
 const WA_ADMIN_DISPLAY = '+62 856-5717-6295';
-const MAX_BROSUR_BYTES = 8 * 1024 * 1024; // 8 MB
+const MAX_FILE_BYTES = 8 * 1024 * 1024; // 8 MB
 
 let ctx = { profile: null, onDataChanged: () => {} };
 let cachedInfoLomba = [];
@@ -17,19 +18,26 @@ let cachedEkskulList = [];
 let cachedSiswaAll = [];
 let cachedAnggotaMap = new Map(); // ekskul_id -> Set(siswa_id)
 let draftPeserta = []; // [{ siswa_id, nama_siswa, kelas, cabang_tanding, peran }]
+let activeHasilPengajuan = null;
 let tampilkanInfoTutup = false;
 let uiMounted = false;
 
 const STATUS_META = {
-  diajukan:  { label: 'Diajukan',     cls: 'badge-menunggu' },
-  revisi:    { label: 'Perlu Revisi', cls: 'badge-ditolak' },
-  disetujui: { label: 'Disetujui',    cls: 'badge-disetujui' },
-  ditolak:   { label: 'Ditolak',      cls: 'badge-ditolak' },
-  selesai:   { label: 'Selesai',      cls: 'badge-disetujui' }
+  diajukan:         { label: 'Diajukan',              cls: 'badge-menunggu' },
+  revisi:           { label: 'Perlu Revisi',          cls: 'badge-ditolak' },
+  disetujui:        { label: 'Disetujui (ACC)',       cls: 'badge-disetujui' },
+  hasil_dilaporkan: { label: 'Menunggu Penyelesaian', cls: 'badge-menunggu' },
+  ditolak:          { label: 'Ditolak',               cls: 'badge-ditolak' },
+  selesai:          { label: 'Selesai',               cls: 'badge-disetujui' }
 };
 
 function isAdmin() {
   return ctx.profile?.role === 'admin';
+}
+
+function isKepsek() {
+  return document.body.classList.contains('mode-kepsek')
+    || /kepala\s*sekolah|pimpinan/i.test(ctx.profile?.jabatan || '');
 }
 
 function formatWaktuRingkas(isoTs) {
@@ -90,7 +98,7 @@ function amanUrl(url) {
 }
 
 // ============================================================
-// HELPER UPLOAD FILE BROSUR / JUKNIS KE GOOGLE DRIVE
+// HELPER UPLOAD FILE (BROSUR / BUKTI PRESTASI) KE GOOGLE DRIVE
 // ============================================================
 function bacaFileKeBase64(file) {
   return new Promise((resolve, reject) => {
@@ -105,7 +113,7 @@ function bacaFileKeBase64(file) {
   });
 }
 
-function kompresGambarBrosur(file) {
+function kompresGambarUpload(file) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -137,12 +145,12 @@ function kompresGambarBrosur(file) {
   });
 }
 
-async function unggahBrosurKeDrive(file, namaLomba) {
+async function unggahBerkasLombaKeDrive(file, namaLomba, prefix = 'Brosur') {
   if (!GAS_WEBAPP_URL) {
     throw new Error('URL Google Apps Script belum ditemukan di js/config.js.');
   }
   if (!file) throw new Error('File tidak ditemukan.');
-  if (file.size > MAX_BROSUR_BYTES) {
+  if (file.size > MAX_FILE_BYTES) {
     throw new Error('Ukuran file melebihi batas maksimal 8 MB. Kompres terlebih dahulu.');
   }
 
@@ -162,14 +170,14 @@ async function unggahBrosurKeDrive(file, namaLomba) {
   let fileName = '';
 
   if (mimeType.startsWith('image/')) {
-    const compressed = await kompresGambarBrosur(file);
+    const compressed = await kompresGambarUpload(file);
     if (compressed) {
       base64Data = compressed.base64Data;
       mimeType = compressed.mimeType;
-      fileName = `Brosur_${safeEvent}_${getTodayISO()}.${compressed.ext}`;
+      fileName = `${prefix}_${safeEvent}_${getTodayISO()}.${compressed.ext}`;
     } else {
       base64Data = await bacaFileKeBase64(file);
-      fileName = `Brosur_${safeEvent}_${file.name}`;
+      fileName = `${prefix}_${safeEvent}_${file.name}`;
     }
   } else {
     base64Data = await bacaFileKeBase64(file);
@@ -178,7 +186,7 @@ async function unggahBrosurKeDrive(file, namaLomba) {
     if (!mimeType || mimeType === 'application/octet-stream') {
       mimeType = ext === 'pdf' ? 'application/pdf' : 'application/octet-stream';
     }
-    fileName = `Juknis_${safeEvent}_${getTodayISO()}.${ext}`;
+    fileName = `${prefix}_${safeEvent}_${getTodayISO()}.${ext}`;
   }
 
   const res = await fetch(GAS_WEBAPP_URL, {
@@ -195,17 +203,17 @@ async function unggahBrosurKeDrive(file, namaLomba) {
 
   const hasil = await res.json();
   if (hasil.status !== 'success' || !hasil.fileUrl) {
-    throw new Error(hasil.message || 'Gagal mengunggah brosur ke Google Drive.');
+    throw new Error(hasil.message || 'Gagal mengunggah file ke Google Drive.');
   }
 
   return {
-    brosur_url: hasil.fileUrl,
-    brosur_nama: file.name || hasil.fileName || fileName
+    fileUrl: hasil.fileUrl,
+    fileName: file.name || hasil.fileName || fileName
   };
 }
 
 // ============================================================
-// HELPER IDENTITAS PENYETUJU (ADMIN BINPRES / KEPALA SEKOLAH)
+// HELPER IDENTITAS PENYETUJU / PENYELESAI
 // ============================================================
 async function getIdentitasReviewerAktif() {
   let jabatan = (ctx.profile?.jabatan || '').trim();
@@ -226,60 +234,210 @@ function renderBoxStatusReview(p) {
   const reviewerJabatan = p.reviewed_by_jabatan || p.reviewer?.jabatan || (reviewerNama ? 'Admin Bina Prestasi' : '');
   const waktu = formatWaktuRingkas(p.reviewed_at);
 
-  if (p.status === 'diajukan' && !p.catatan_admin) return '';
+  const blocks = [];
 
-  const configMap = {
-    disetujui: {
-      bg: '#ecfdf5', border: '#a7f3d0', color: '#065f46',
-      icon: '✅', aksiTeks: 'Disetujui (ACC) oleh'
-    },
-    revisi: {
-      bg: '#fffbeb', border: '#fde68a', color: '#92400e',
-      icon: '↩️', aksiTeks: 'Diminta revisi oleh'
-    },
-    ditolak: {
-      bg: '#fef2f2', border: '#fecaca', color: '#991b1b',
-      icon: '✕', aksiTeks: 'Ditolak oleh'
-    },
-    selesai: {
-      bg: '#eff6ff', border: '#bfdbfe', color: '#1e40af',
-      icon: '🏁', aksiTeks: 'Ditandai selesai oleh'
-    },
-    diajukan: {
-      bg: '#fffbeb', border: '#fde68a', color: '#92400e',
-      icon: '💬', aksiTeks: 'Catatan sebelumnya dari'
+  // 1. Info ACC / Revisi / Tolak
+  if ((p.status !== 'diajukan' && reviewerNama) || p.catatan_admin) {
+    const isRevisiTolak = p.status === 'revisi' || p.status === 'ditolak';
+    const bg = isRevisiTolak ? (p.status === 'ditolak' ? '#fef2f2' : '#fffbeb') : '#ecfdf5';
+    const border = isRevisiTolak ? (p.status === 'ditolak' ? '#fecaca' : '#fde68a') : '#a7f3d0';
+    const color = isRevisiTolak ? (p.status === 'ditolak' ? '#991b1b' : '#92400e') : '#065f46';
+    const icon = p.status === 'ditolak' ? '✕' : (p.status === 'revisi' ? '↩️' : '✅');
+    const aksiTeks = p.status === 'ditolak'
+      ? 'Ditolak oleh'
+      : (p.status === 'revisi' ? 'Diminta revisi oleh' : 'Disetujui (ACC) oleh');
+
+    const barisNama = reviewerNama
+      ? `<div>${icon} <strong>${aksiTeks}:</strong> ${escapeHtml(reviewerNama)} <span style="display:inline-block; background:rgba(255,255,255,0.75); border:1px solid ${border}; border-radius:999px; padding:1px 8px; font-size:0.74rem; font-weight:700; margin-left:4px;">${escapeHtml(reviewerJabatan)}</span>${waktu ? ` <span style="opacity:0.85; font-size:0.78rem;">• ${escapeHtml(waktu)}</span>` : ''}</div>`
+      : '';
+    const barisCat = p.catatan_admin
+      ? `<div style="${barisNama ? 'margin-top:4px;' : ''}"><strong>Catatan ACC/Review:</strong> ${escapeHtml(p.catatan_admin)}</div>`
+      : '';
+
+    if (barisNama || barisCat) {
+      blocks.push(`
+        <div style="margin-top:10px; background:${bg}; border:1px solid ${border}; border-radius:10px; padding:9px 12px; font-size:0.84rem; color:${color};">
+          ${barisNama}
+          ${barisCat}
+        </div>
+      `);
     }
-  };
+  }
 
-  const c = configMap[p.status] || configMap.diajukan;
-  const infoPenyetuju = reviewerNama
-    ? `<div>${c.icon} <strong>${c.aksiTeks}:</strong> ${escapeHtml(reviewerNama)} <span style="display:inline-block; background:rgba(255,255,255,0.75); border:1px solid ${c.border}; border-radius:999px; padding:1px 8px; font-size:0.74rem; font-weight:700; margin-left:4px;">${escapeHtml(reviewerJabatan)}</span>${waktu ? ` <span style="opacity:0.85; font-size:0.78rem;">• ${escapeHtml(waktu)}</span>` : ''}</div>`
-    : '';
-  const infoCatatan = p.catatan_admin
-    ? `<div style="${infoPenyetuju ? 'margin-top:4px;' : ''}"><strong>Catatan:</strong> ${escapeHtml(p.catatan_admin)}</div>`
-    : '';
+  // 2. Jika laporan hasil dikembalikan agar dilengkapi oleh pelatih
+  if (p.status === 'disetujui' && p.catatan_penyelesaian) {
+    const pengembali = p.selesai_by_name
+      ? `${escapeHtml(p.selesai_by_name)} (${escapeHtml(p.selesai_by_jabatan || 'Admin')})`
+      : 'Pimpinan / Admin';
+    blocks.push(`
+      <div style="margin-top:8px; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:9px 12px; font-size:0.84rem; color:#92400e;">
+        ↩️ <strong>Diminta melengkapi Laporan Hasil oleh ${pengembali}:</strong> ${escapeHtml(p.catatan_penyelesaian)}
+      </div>
+    `);
+  }
 
-  if (!infoPenyetuju && !infoCatatan) return '';
+  // 3. Jika status menunggu laporan hasil dari pelatih
+  if (p.status === 'disetujui') {
+    blocks.push(`
+      <div style="margin-top:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:8px 12px; font-size:0.82rem; color:#1e40af;">
+        ⏳ <strong>Tahap Berikutnya:</strong> Menunggu Pelatih mengisi <strong>Laporan Hasil &amp; Prestasi</strong> setelah lomba berlangsung agar Kepala Sekolah / Admin dapat menyelesaikan perlombaan.
+      </div>
+    `);
+  }
+
+  return blocks.join('');
+}
+
+function renderBoxLaporanHasil(p) {
+  if (p.status !== 'hasil_dilaporkan' && p.status !== 'selesai') return '';
+
+  const tipe = p.hasil_tipe === 'individu' ? 'individu' : 'tim';
+  const pelapor = p.hasil_dilaporkan_nama || p.pelatih?.nama_lengkap || '-';
+  const waktuLapor = formatWaktuRingkas(p.hasil_dilaporkan_at);
+  const buktiUtama = amanUrl(p.hasil_bukti_url);
+  const peserta = p.peserta || [];
+
+  let isiHasilHtml = '';
+  if (tipe === 'tim') {
+    const badgeHasil = p.hasil_meraih_prestasi
+      ? `<span class="badge badge-disetujui">🏆 ${escapeHtml(p.hasil_capaian_tim || 'Meraih Prestasi')}</span>`
+      : '<span class="badge badge-menunggu">📋 Peserta / Belum Juara</span>';
+
+    isiHasilHtml = `
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; background:#fff; border:1px solid #dbe6f5; border-radius:9px; padding:10px 12px; margin-top:8px;">
+        <div>
+          <div style="font-size:0.75rem; font-weight:700; color:#2563eb; text-transform:uppercase;">Mode Beregu / Tim (1 Baris Form 03.08)</div>
+          <div style="font-weight:800; color:#0f172a; margin-top:2px;">${escapeHtml(p.hasil_nama_tim || `Tim ${p.nama_lomba} Al-Andalus`)}</div>
+          <div class="muted" style="font-size:0.8rem;">Kelas/Jenjang: ${escapeHtml(p.hasil_kelas_tim || p.jenjang || '-')}</div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+          ${badgeHasil}
+          ${buktiUtama ? `<a href="${escapeHtml(buktiUtama)}" target="_blank" rel="noopener" class="btn btn-soft btn-sm">🏆 Bukti (Drive) ↗</a>` : ''}
+        </div>
+      </div>
+    `;
+  } else {
+    const rowsHtml = peserta.map((s, idx) => {
+      const isJuara = s.status_hasil === 'juara' && (s.capaian || '').trim();
+      const linkBukti = amanUrl(s.bukti_url || p.hasil_bukti_url);
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(s.nama_siswa)}</strong> <span class="muted">(${escapeHtml(s.kelas || '-')})</span></td>
+          <td>${isJuara ? `<span class="badge badge-disetujui">🏆 ${escapeHtml(s.capaian)}</span>` : '<span class="muted">Peserta / Belum Juara</span>'}</td>
+          <td>${isJuara && linkBukti ? `<a href="${escapeHtml(linkBukti)}" target="_blank" rel="noopener" style="color:#2563eb; font-weight:700; text-decoration:underline;">📎 Bukti ↗</a>` : '<span class="muted">-</span>'}</td>
+        </tr>
+      `;
+    }).join('');
+
+    isiHasilHtml = `
+      <div class="table-wrap" style="margin-top:8px; background:#fff;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;">No</th>
+              <th>Santri</th>
+              <th>Hasil / Capaian</th>
+              <th style="width:95px;">Bukti</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="4" class="empty-state">Tidak ada daftar santri.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      ${buktiUtama ? `<div style="margin-top:6px;"><a href="${escapeHtml(buktiUtama)}" target="_blank" rel="noopener" class="btn btn-soft btn-sm">🏆 Lihat Bukti / Dokumentasi Bersama (Drive) ↗</a></div>` : ''}
+    `;
+  }
+
+  let boxSelesaiHtml = '';
+  if (p.status === 'selesai') {
+    const penyelesaiNama = p.selesai_by_name || p.reviewed_by_name || 'Admin';
+    const penyelesaiJab = p.selesai_by_jabatan || p.reviewed_by_jabatan || 'Admin Bina Prestasi';
+    const waktuSelesai = formatWaktuRingkas(p.selesai_at);
+    const jml0308 = Number(p.jumlah_prestasi_0308 || 0);
+    const badge0308 = jml0308 > 0
+      ? `<span style="background:#dcfce7; color:#166534; border:1px solid #86efac; border-radius:999px; padding:2px 9px; font-size:0.74rem; font-weight:700;">✓ ${jml0308} baris otomatis masuk Form 03.08</span>`
+      : `<span style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:999px; padding:2px 9px; font-size:0.74rem; font-weight:700;">Arsip partisipasi (tanpa entri juara 03.08)</span>`;
+
+    boxSelesaiHtml = `
+      <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #93c5fd; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <div style="font-size:0.83rem; color:#1e3a8a;">
+          🏁 <strong>Diselesaikan oleh:</strong> ${escapeHtml(penyelesaiNama)}
+          <span style="display:inline-block; background:#fff; border:1px solid #93c5fd; border-radius:999px; padding:1px 8px; font-size:0.73rem; font-weight:700; margin-left:4px;">${escapeHtml(penyelesaiJab)}</span>
+          ${waktuSelesai ? `<span class="muted" style="font-size:0.78rem;"> • ${escapeHtml(waktuSelesai)}</span>` : ''}
+          ${p.catatan_penyelesaian ? `<div class="muted" style="margin-top:3px;"><strong>Catatan Penutup:</strong> ${escapeHtml(p.catatan_penyelesaian)}</div>` : ''}
+        </div>
+        ${badge0308}
+      </div>
+    `;
+  }
 
   return `
-    <div style="margin-top:10px; background:${c.bg}; border:1px solid ${c.border}; border-radius:10px; padding:9px 12px; font-size:0.84rem; color:${c.color};">
-      ${infoPenyetuju}
-      ${infoCatatan}
+    <div style="margin-top:12px; background:${p.status === 'selesai' ? '#f0f9ff' : '#f5f3ff'}; border:1.5px solid ${p.status === 'selesai' ? '#93c5fd' : '#c4b5fd'}; border-radius:12px; padding:12px 14px;">
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px;">
+        <strong style="color:${p.status === 'selesai' ? '#1e3a8a' : '#5b21b6'}; font-size:0.9rem;">
+          🏅 Laporan Hasil &amp; Prestasi Lomba
+        </strong>
+        <span class="muted" style="font-size:0.78rem;">
+          Dilaporkan oleh <strong>${escapeHtml(pelapor)}</strong>${waktuLapor ? ` • ${escapeHtml(waktuLapor)}` : ''}
+        </span>
+      </div>
+      ${isiHasilHtml}
+      ${p.hasil_evaluasi ? `<div style="margin-top:8px; font-size:0.83rem; color:#334155;"><strong>📝 Catatan Evaluasi:</strong> ${escapeHtml(p.hasil_evaluasi)}</div>` : ''}
+      ${boxSelesaiHtml}
     </div>
   `;
 }
 
-// Pesan WA khusus Pelatih -> menghubungi Admin Bina Prestasi
-function susunTeksWAPelatihKeAdmin(p, { isEdit = false } = {}) {
+// ============================================================
+// FORMAT PESAN WHATSAPP
+// ============================================================
+function susunTeksWAPelatihKeAdmin(p, { isEdit = false, isLaporanHasil = false } = {}) {
   const peserta = p.peserta || [];
+  const namaEkskul = p.ekskul?.nama_ekskul || '';
+  const namaPelatih = p.pelatih?.nama_lengkap || ctx.profile?.nama_lengkap || '-';
+
+  if (isLaporanHasil || p.status === 'hasil_dilaporkan') {
+    let ringkasHasil = '';
+    if (p.hasil_tipe === 'individu') {
+      const juaraList = peserta.filter((s) => s.status_hasil === 'juara' && (s.capaian || '').trim());
+      ringkasHasil = juaraList.length > 0
+        ? juaraList.map((s, i) => `${i + 1}. ${s.nama_siswa} (${s.kelas || '-'}) — *${s.capaian}*`).join('\n')
+        : '- Seluruh delegasi berpartisipasi (belum meraih juara)';
+    } else {
+      ringkasHasil = p.hasil_meraih_prestasi
+        ? `🏆 *${p.hasil_nama_tim || 'Tim Al-Andalus'}* — *${p.hasil_capaian_tim || 'Meraih Prestasi'}*`
+        : '📋 Berpartisipasi (belum meraih juara)';
+    }
+
+    return [
+      `*Assalamu'alaikum warahmatullahi wabarakatuh.*`,
+      ``,
+      `Izin melaporkan *Hasil & Prestasi Perlombaan* di Portal Bina Prestasi Al-Andalus:`,
+      ``,
+      `🏆 *Event:* ${p.nama_lomba}`,
+      `🏢 *Penyelenggara:* ${p.penyelenggara}`,
+      `🎓 *Jenjang:* ${p.jenjang}`,
+      namaEkskul ? `⚽ *Cabang Ekskul:* ${namaEkskul}` : '',
+      `👨‍🏫 *Pelatih:* ${namaPelatih}`,
+      ``,
+      `*Hasil Perlombaan:*`,
+      ringkasHasil,
+      p.hasil_bukti_url ? `📎 *Bukti Piala/Sertifikat (Drive):* ${p.hasil_bukti_url}` : '',
+      p.hasil_evaluasi ? `📝 *Evaluasi:* ${p.hasil_evaluasi}` : '',
+      ``,
+      `Mohon kesediaan *Kepala Sekolah / Admin Bina Prestasi* untuk memverifikasi dan menekan *Selesaikan & Arsipkan* di portal.`,
+      `_Jazakumullahu khairan._`
+    ].filter((line) => line !== '').join('\n');
+  }
+
   const daftarSantri = peserta.length > 0
     ? peserta
         .map((s, i) => `${i + 1}. ${s.nama_siswa} (${s.kelas || '-'})${s.cabang_tanding ? ` — ${s.cabang_tanding}` : ''}${s.peran === 'Cadangan' ? ' [Cadangan]' : ''}`)
         .join('\n')
     : '- (belum ada delegasi)';
 
-  const namaEkskul = p.ekskul?.nama_ekskul || '';
-  const namaPelatih = p.pelatih?.nama_lengkap || ctx.profile?.nama_lengkap || '-';
   const pembuka = isEdit
     ? 'Izin mengonfirmasi *Pembaruan/Revisi Pengajuan Perlombaan* di Portal Bina Prestasi Al-Andalus:'
     : 'Izin mengonfirmasi *Pengajuan Perlombaan & Delegasi Santri* melalui Portal Bina Prestasi Al-Andalus:';
@@ -310,7 +468,6 @@ function susunTeksWAPelatihKeAdmin(p, { isEdit = false } = {}) {
   ].filter((line) => line !== '').join('\n');
 }
 
-// Ringkasan WA untuk Admin / Kepala Sekolah (untuk dibagikan ke grup koordinasi / wali kelas)
 function susunRingkasanWAAdmin(p) {
   const peserta = p.peserta || [];
   const daftarSantri = peserta.length > 0
@@ -324,8 +481,22 @@ function susunRingkasanWAAdmin(p) {
   const reviewerJab = p.reviewed_by_jabatan || p.reviewer?.jabatan || '';
   const statusLabel = (STATUS_META[p.status]?.label || p.status).toUpperCase();
   const barisAcc = reviewerNama
-    ? `✅ *Status:* ${statusLabel} (oleh ${reviewerNama}${reviewerJab ? ` — ${reviewerJab}` : ''})`
+    ? `✅ *Status:* ${statusLabel} (ACC: ${reviewerNama}${reviewerJab ? ` — ${reviewerJab}` : ''})`
     : `📌 *Status:* ${statusLabel}`;
+
+  let barisHasil = '';
+  if (p.status === 'hasil_dilaporkan' || p.status === 'selesai') {
+    if (p.hasil_tipe === 'tim') {
+      barisHasil = p.hasil_meraih_prestasi
+        ? `🏅 *Capaian Tim:* ${p.hasil_nama_tim || 'Tim Al-Andalus'} — ${p.hasil_capaian_tim}`
+        : `🏅 *Hasil:* Berpartisipasi (Belum Juara)`;
+    } else {
+      const juara = peserta.filter((s) => s.status_hasil === 'juara' && s.capaian);
+      barisHasil = juara.length > 0
+        ? `🏅 *Capaian:* ` + juara.map((s) => `${s.nama_siswa} (${s.capaian})`).join(', ')
+        : `🏅 *Hasil:* Berpartisipasi (Belum Juara)`;
+    }
+  }
 
   return [
     `*INFO DELEGASI PERLOMBAAN AL-ANDALUS*`,
@@ -338,6 +509,7 @@ function susunRingkasanWAAdmin(p) {
     p.brosur_url ? `📎 *Brosur (Drive):* ${p.brosur_url}` : '',
     `👨‍🏫 *Pelatih/Pendamping:* ${p.pelatih?.nama_lengkap || '-'}`,
     barisAcc,
+    barisHasil,
     ``,
     `*Daftar Santri Delegasi (${peserta.length}):*`,
     daftarSantri
@@ -402,7 +574,7 @@ function pasangUIPengajuanLomba() {
               <span id="judulDaftarPengajuan">📋 Pengajuan Lomba &amp; Delegasi Santri</span>
               <span id="ringkasanPengajuanLomba" class="badge badge-disetujui">0 Pengajuan</span>
             </h2>
-            <p id="subDaftarPengajuan" class="muted">Pengajuan dapat di-ACC oleh Admin Bina Prestasi maupun Kepala Sekolah; nama penyetuju tercatat transparan di setiap kartu.</p>
+            <p id="subDaftarPengajuan" class="muted">Alur: Pengajuan → ACC (Binpres / Kepsek) → Laporan Hasil oleh Pelatih → Penyelesaian &amp; Arsip Otomatis ke Form 03.08.</p>
           </div>
           <div class="inline-actions">
             <button type="button" id="btnAjukanLombaMandiri" class="btn btn-primary btn-sm">+ Ajukan Lomba &amp; Delegasi</button>
@@ -416,7 +588,8 @@ function pasangUIPengajuanLomba() {
               <option value="">Semua Status</option>
               <option value="diajukan">Diajukan (Menunggu ACC)</option>
               <option value="revisi">Perlu Revisi</option>
-              <option value="disetujui">Disetujui (ACC)</option>
+              <option value="disetujui">Disetujui (Menunggu Hasil)</option>
+              <option value="hasil_dilaporkan">Hasil Dilaporkan (Siap Diselesaikan)</option>
               <option value="selesai">Selesai</option>
               <option value="ditolak">Ditolak</option>
             </select>
@@ -739,8 +912,8 @@ function pasangUIPengajuanLomba() {
           <div class="card-head" style="margin-bottom:12px;">
             <div>
               <h3 id="judulModalWALomba" style="margin:0; color:#047857;">✅ Pengajuan Lomba Berhasil Dikirim!</h3>
-              <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">
-                Segera konfirmasi ke <strong>WhatsApp Admin Bina Prestasi (${WA_ADMIN_DISPLAY})</strong> agar pengajuan cepat direview &amp; di-ACC.
+              <p id="subModalWALomba" class="muted" style="margin:4px 0 0; font-size:0.86rem;">
+                Segera konfirmasi ke <strong>WhatsApp Admin Bina Prestasi (${WA_ADMIN_DISPLAY})</strong> agar pengajuan cepat direview &amp; diproses.
               </p>
             </div>
             <button type="button" id="btnTutupModalWALomba" class="icon-btn" aria-label="Tutup">✕</button>
@@ -766,19 +939,140 @@ function pasangUIPengajuanLomba() {
     document.body.appendChild(m3);
   }
 
+  // Modal 4: Laporan Hasil & Prestasi Lomba (Utama oleh Pelatih, Cadangan Admin Binpres)
+  if (!$('modalLaporanHasilLomba')) {
+    const m4 = document.createElement('div');
+    m4.id = 'modalLaporanHasilLomba';
+    m4.className = 'hidden';
+    m4.style.cssText = 'position:fixed; inset:0; z-index:1002; background:rgba(15,23,42,0.6); padding:16px; overflow:auto;';
+    m4.innerHTML = `
+      <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+        <div class="card" style="width:100%; max-width:740px; margin:0; padding:24px; border-top:5px solid #2563eb;">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0; color:#1e3a8a;">🏅 Laporkan Hasil &amp; Prestasi Perlombaan</h3>
+              <p id="hlSubJudulEvent" class="muted" style="margin:4px 0 0; font-size:0.86rem;"></p>
+            </div>
+            <button type="button" id="btnTutupModalHasil" class="icon-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <div id="hlAlertKembali" class="hidden" style="margin-bottom:12px; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:9px 12px; font-size:0.84rem; color:#92400e;"></div>
+
+          <form id="formLaporanHasilLomba">
+            <input type="hidden" id="hlPengajuanId" />
+            <input type="hidden" id="hlBuktiUtamaUrl" />
+            <input type="hidden" id="hlBuktiUtamaNama" />
+
+            <!-- Pilihan Mode Pencatatan: Beregu (1 Baris Tim) vs Individu -->
+            <div class="form-group">
+              <label>Format Pencatatan Hasil ke Form Prestasi (03.08) *</label>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1.5px solid #bfdbfe; border-radius:10px; background:#eff6ff; cursor:pointer; font-weight:700; color:#1e3a8a;">
+                  <input type="radio" name="hlTipeHasil" value="tim" checked style="width:auto;" />
+                  🏆 Beregu / Tim (1 Baris Tim)
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:10px; background:#fff; cursor:pointer; font-weight:700; color:#334155;">
+                  <input type="radio" name="hlTipeHasil" value="individu" style="width:auto;" />
+                  👤 Individu / Per Santri
+                </label>
+              </div>
+            </div>
+
+            <!-- PANEL A: HASIL BEREGU / TIM (1 BARIS TIM SAJA) -->
+            <div id="wrapHasilTim" style="background:#f8fbff; border:1px solid #bfdbfe; border-radius:12px; padding:14px; margin-bottom:14px;">
+              <div class="form-group">
+                <label for="hlStatusTim">Hasil Perlombaan Tim *</label>
+                <select id="hlStatusTim">
+                  <option value="juara">🏆 Meraih Prestasi / Juara</option>
+                  <option value="peserta">📋 Peserta / Belum Meraih Juara</option>
+                </select>
+              </div>
+
+              <div id="wrapDetailJuaraTim">
+                <div class="grid-2">
+                  <div class="form-group">
+                    <label for="hlNamaTim">Nama Tim (Masuk 1 Baris di Form 03.08) *</label>
+                    <input type="text" id="hlNamaTim" placeholder="Contoh: Tim Futsal Putra Al-Andalus" />
+                  </div>
+                  <div class="form-group">
+                    <label for="hlKelasTim">Kelas / Jenjang Tim *</label>
+                    <input type="text" id="hlKelasTim" placeholder="Contoh: SMA / X-XI / SMP" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="hlCapaianTim">Capaian / Peringkat Juara *</label>
+                  <input type="text" id="hlCapaianTim" placeholder="Contoh: Juara 1 / Juara 2 / Medali Perak / Juara Harapan 1" />
+                </div>
+              </div>
+            </div>
+
+            <!-- PANEL B: HASIL INDIVIDU / PER SANTRI -->
+            <div id="wrapHasilIndividu" class="hidden" style="background:#f8fbff; border:1px solid #bfdbfe; border-radius:12px; padding:14px; margin-bottom:14px;">
+              <div style="margin-bottom:8px; font-size:0.84rem; color:#1e3a8a; font-weight:700;">
+                Isi capaian untuk masing-masing santri delegasi:
+              </div>
+              <div class="table-wrap" style="max-height:260px; overflow:auto; background:#fff;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:34px;">No</th>
+                      <th>Santri &amp; Kelas</th>
+                      <th style="width:150px;">Status</th>
+                      <th>Capaian Juara</th>
+                      <th style="width:155px;">Sertifikat (Opsional)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hlTabelPesertaBody"></tbody>
+                </table>
+              </div>
+              <div class="muted" style="font-size:0.76rem; margin-top:6px;">Santri berstatus "Meraih Prestasi" akan otomatis masuk ke Daftar Prestasi (03.08) saat diselesaikan Kepala Sekolah / Admin.</div>
+            </div>
+
+            <!-- UPLOAD BUKTI PIALA / SERTIFIKAT / DOKUMENTASI KE DRIVE -->
+            <div class="form-group" style="background:#ecfdf5; border:1px dashed #6ee7b7; border-radius:10px; padding:12px;">
+              <label for="hlFileBuktiUtama">🏆 Unggah Foto Piala / Sertifikat / Dokumentasi Lomba (PDF / JPG / PNG → Google Drive)</label>
+              <input type="file" id="hlFileBuktiUtama" accept=".pdf,image/*" />
+              <div id="hlBuktiStatus" class="muted" style="font-size:0.78rem; margin-top:6px;">Maksimal 8 MB. Pada mode Individu, file ini otomatis menjadi bukti cadangan bagi peraih juara yang tidak diunggah satu per satu.</div>
+            </div>
+
+            <div class="form-group">
+              <label for="hlEvaluasi">Catatan Evaluasi / Keterangan Lomba (Opsional)</label>
+              <textarea id="hlEvaluasi" rows="2" placeholder="Contoh: Alhamdulillah masuk final dari 16 tim. Evaluasi: perlu penguatan fisik & taktik."></textarea>
+            </div>
+
+            <div class="inline-actions" style="justify-content:flex-end;">
+              <button type="button" id="btnBatalHasil" class="btn btn-ghost">Batal</button>
+              <button type="submit" id="btnSimpanHasilLomba" class="btn btn-primary">📤 Kirim Laporan Hasil</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(m4);
+  }
+
   uiMounted = true;
 }
 
-function bukaModalKonfirmasiWA(pengajuanObj, { isEdit = false } = {}) {
+function bukaModalKonfirmasiWA(pengajuanObj, { isEdit = false, isLaporanHasil = false } = {}) {
   if (isAdmin()) return;
   pasangUIPengajuanLomba();
-  const teks = susunTeksWAPelatihKeAdmin(pengajuanObj, { isEdit });
+  const teks = susunTeksWAPelatihKeAdmin(pengajuanObj, { isEdit, isLaporanHasil });
   const link = buatLinkWAAdmin(teks);
 
   if ($('judulModalWALomba')) {
-    $('judulModalWALomba').textContent = isEdit
-      ? '✅ Pembaruan Pengajuan Berhasil Disimpan!'
-      : '✅ Pengajuan Lomba Berhasil Dikirim!';
+    if (isLaporanHasil) {
+      $('judulModalWALomba').textContent = '🏅 Laporan Hasil Lomba Berhasil Dikirim!';
+    } else {
+      $('judulModalWALomba').textContent = isEdit
+        ? '✅ Pembaruan Pengajuan Berhasil Disimpan!'
+        : '✅ Pengajuan Lomba Berhasil Dikirim!';
+    }
+  }
+  if ($('subModalWALomba')) {
+    $('subModalWALomba').innerHTML = isLaporanHasil
+      ? `Konfirmasi ke <strong>WhatsApp Admin Bina Prestasi (${WA_ADMIN_DISPLAY})</strong> agar Kepala Sekolah / Admin dapat segera memverifikasi &amp; menyelesaikan perlombaan.`
+      : `Segera konfirmasi ke <strong>WhatsApp Admin Bina Prestasi (${WA_ADMIN_DISPLAY})</strong> agar pengajuan cepat direview &amp; di-ACC.`;
   }
   if ($('waPreviewTeksLomba')) $('waPreviewTeksLomba').value = teks;
   if ($('btnDirectWAAdmin')) $('btnDirectWAAdmin').href = link;
@@ -791,7 +1085,110 @@ function bukaModalKonfirmasiWA(pengajuanObj, { isEdit = false } = {}) {
 }
 
 // ============================================================
-// 2. DATA MASTER UNTUK FORM DELEGASI (EKSKUL, SANTRI, ANGGOTA)
+// 2. MODAL LAPORAN HASIL & PRESTASI (PELATIH / CADANGAN ADMIN)
+// ============================================================
+function sinkronTampilanFormHasil() {
+  const tipe = document.querySelector('input[name="hlTipeHasil"]:checked')?.value || 'tim';
+  const isTim = tipe === 'tim';
+  $('wrapHasilTim')?.classList.toggle('hidden', !isTim);
+  $('wrapHasilIndividu')?.classList.toggle('hidden', isTim);
+
+  const isJuaraTim = ($('hlStatusTim')?.value || 'juara') === 'juara';
+  $('wrapDetailJuaraTim')?.classList.toggle('hidden', !isJuaraTim);
+}
+
+function bukaModalLaporanHasil(p) {
+  pasangUIPengajuanLomba();
+  activeHasilPengajuan = p;
+
+  $('formLaporanHasilLomba')?.reset();
+  $('hlPengajuanId').value = p.id;
+  $('hlBuktiUtamaUrl').value = p.hasil_bukti_url || '';
+  $('hlBuktiUtamaNama').value = p.hasil_bukti_nama || '';
+  if ($('hlFileBuktiUtama')) $('hlFileBuktiUtama').value = '';
+
+  if ($('hlSubJudulEvent')) {
+    $('hlSubJudulEvent').textContent = `${p.nama_lomba} • ${p.penyelenggara} (${p.jenjang})`;
+  }
+
+  const alertEl = $('hlAlertKembali');
+  if (alertEl) {
+    if (p.status === 'disetujui' && p.catatan_penyelesaian) {
+      alertEl.innerHTML = `↩️ <strong>Catatan dari ${escapeHtml(p.selesai_by_name || 'Pimpinan/Admin')}:</strong> ${escapeHtml(p.catatan_penyelesaian)}`;
+      alertEl.classList.remove('hidden');
+    } else {
+      alertEl.classList.add('hidden');
+    }
+  }
+
+  const peserta = p.peserta || [];
+
+  const defaultTipe = p.hasil_dilaporkan_at
+    ? (p.hasil_tipe === 'individu' ? 'individu' : 'tim')
+    : (peserta.length === 1 ? 'individu' : 'tim');
+
+  document.querySelectorAll('input[name="hlTipeHasil"]').forEach((r) => {
+    r.checked = r.value === defaultTipe;
+  });
+
+  const ekskulNamaBersih = (p.ekskul?.nama_ekskul || '').replace(/\s*\((smp|sma)\)\s*$/i, '').trim();
+  const defaultNamaTim = p.hasil_nama_tim
+    || (ekskulNamaBersih ? `Tim ${ekskulNamaBersih} Putra Al-Andalus` : `Tim ${p.nama_lomba} Al-Andalus`);
+
+  const uniqueKelas = [...new Set(peserta.map((s) => (s.kelas || '').trim()).filter(Boolean))];
+  const defaultKelasTim = p.hasil_kelas_tim
+    || (uniqueKelas.length > 0 && uniqueKelas.length <= 3 ? uniqueKelas.join(', ') : (p.jenjang || '-'));
+
+  $('hlStatusTim').value = p.hasil_dilaporkan_at ? (p.hasil_meraih_prestasi ? 'juara' : 'peserta') : 'juara';
+  $('hlNamaTim').value = defaultNamaTim;
+  $('hlKelasTim').value = defaultKelasTim;
+  $('hlCapaianTim').value = p.hasil_capaian_tim || '';
+  $('hlEvaluasi').value = p.hasil_evaluasi || '';
+
+  updateStatusBrosurUI('hlBuktiStatus', p.hasil_bukti_url || '', p.hasil_bukti_nama || '', 'Bukti Piala/Sertifikat');
+
+  const tbody = $('hlTabelPesertaBody');
+  if (tbody) {
+    if (peserta.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Tidak ada daftar santri delegasi pada pengajuan ini. Gunakan mode Beregu / Tim di atas.</td></tr>';
+    } else {
+      tbody.innerHTML = peserta.map((s, idx) => {
+        const isJuara = s.status_hasil === 'juara';
+        const existingBukti = s.bukti_url
+          ? `<div style="font-size:0.72rem; margin-top:3px;"><a href="${escapeHtml(s.bukti_url)}" target="_blank" rel="noopener" style="color:#2563eb; text-decoration:underline;">✓ File lama ↗</a></div>`
+          : '';
+        return `
+          <tr data-peserta-id="${s.id}" data-nama="${escapeHtml(s.nama_siswa)}" data-old-url="${escapeHtml(s.bukti_url || '')}" data-old-nama="${escapeHtml(s.bukti_nama || '')}">
+            <td>${idx + 1}</td>
+            <td>
+              <strong>${escapeHtml(s.nama_siswa)}</strong>
+              <div class="muted" style="font-size:0.76rem;">${escapeHtml(s.kelas || '-')}${s.cabang_tanding ? ` • ${escapeHtml(s.cabang_tanding)}` : ''}</div>
+            </td>
+            <td>
+              <select class="hl-status-peserta" style="font-size:0.82rem; padding:6px 8px;">
+                <option value="peserta" ${!isJuara ? 'selected' : ''}>Peserta / Belum Juara</option>
+                <option value="juara" ${isJuara ? 'selected' : ''}>🏆 Meraih Prestasi</option>
+              </select>
+            </td>
+            <td>
+              <input type="text" class="hl-capaian-peserta" value="${escapeHtml(s.capaian || '')}" placeholder="Contoh: Juara 1 / Medali Emas" ${!isJuara ? 'disabled' : ''} style="font-size:0.82rem; padding:6px 8px;" />
+            </td>
+            <td>
+              <input type="file" class="hl-file-peserta" accept=".pdf,image/*" ${!isJuara ? 'disabled' : ''} style="font-size:0.74rem; padding:4px;" />
+              ${existingBukti}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+
+  sinkronTampilanFormHasil();
+  $('modalLaporanHasilLomba').classList.remove('hidden');
+}
+
+// ============================================================
+// 3. DATA MASTER UNTUK FORM DELEGASI (EKSKUL, SANTRI, ANGGOTA)
 // ============================================================
 async function muatMasterPengajuan() {
   const admin = isAdmin();
@@ -930,7 +1327,7 @@ function renderTabelDraftDelegasi() {
 }
 
 // ============================================================
-// 3. MUAT & RENDER PAPAN INFO LOMBA + PENGAJUAN
+// 4. MUAT & RENDER PAPAN INFO LOMBA + PENGAJUAN
 // ============================================================
 export async function muatPengajuanLomba() {
   pasangUIPengajuanLomba();
@@ -957,7 +1354,7 @@ export async function muatPengajuanLomba() {
         pelatih:pelatih_id (id, nama_lengkap),
         reviewer:reviewed_by (id, nama_lengkap, jabatan),
         ekskul:ekskul_id (id, nama_ekskul),
-        peserta:pengajuan_lomba_peserta (id, siswa_id, nama_siswa, kelas, cabang_tanding, peran)
+        peserta:pengajuan_lomba_peserta (id, siswa_id, nama_siswa, kelas, cabang_tanding, peran, status_hasil, capaian, bukti_url, bukti_nama)
       `)
       .order('created_at', { ascending: false })
   ]);
@@ -975,8 +1372,9 @@ export async function muatPengajuanLomba() {
   const badgeTab = $('badgeTabPengajuan');
   if (badgeTab) {
     const hitung = admin
-      ? cachedPengajuan.filter((p) => p.status === 'diajukan').length
-      : cachedInfoLomba.filter((i) => i.status === 'dibuka').length;
+      ? cachedPengajuan.filter((p) => p.status === 'diajukan' || p.status === 'hasil_dilaporkan').length
+      : cachedInfoLomba.filter((i) => i.status === 'dibuka').length
+        + cachedPengajuan.filter((p) => p.status === 'disetujui' || p.status === 'revisi').length;
     if (hitung > 0) {
       badgeTab.textContent = String(hitung);
       badgeTab.classList.remove('hidden');
@@ -1066,11 +1464,12 @@ function renderPengajuanLomba() {
     if (stFilter && p.status !== stFilter) return false;
     if (jFilter && p.jenjang !== jFilter) return false;
     if (q) {
-      const pesertaNames = (p.peserta || []).map((x) => `${x.nama_siswa} ${x.kelas} ${x.cabang_tanding || ''}`).join(' ');
+      const pesertaNames = (p.peserta || []).map((x) => `${x.nama_siswa} ${x.kelas} ${x.cabang_tanding || ''} ${x.capaian || ''}`).join(' ');
       const hay = [
         p.nama_lomba, p.penyelenggara, p.lokasi, p.jenjang,
         p.pelatih?.nama_lengkap, p.ekskul?.nama_ekskul,
-        p.reviewed_by_name, p.reviewed_by_jabatan, pesertaNames
+        p.reviewed_by_name, p.reviewed_by_jabatan,
+        p.selesai_by_name, p.hasil_nama_tim, p.hasil_capaian_tim, pesertaNames
       ].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -1087,14 +1486,29 @@ function renderPengajuanLomba() {
   }
 
   const admin = isAdmin();
+  const kepsek = isKepsek();
+
   wrap.innerHTML = filtered.map((p) => {
     const meta = STATUS_META[p.status] || { label: p.status, cls: 'badge-menunggu' };
     const linkSafe = amanUrl(p.link_juknis);
     const brosurSafe = amanUrl(p.brosur_url);
     const peserta = p.peserta || [];
-    const bisaEditPelatih = !admin && p.pelatih_id === ctx.profile?.id && (p.status === 'diajukan' || p.status === 'revisi');
-    const bisaBridge = admin && (p.status === 'disetujui' || p.status === 'selesai');
+
+    const milikPelatih = !admin && p.pelatih_id === ctx.profile?.id;
+    const bisaEditPelatih = milikPelatih && (p.status === 'diajukan' || p.status === 'revisi');
+    const bisaLaporHasilPelatih = milikPelatih && (p.status === 'disetujui' || p.status === 'hasil_dilaporkan');
+    const bisaLaporHasilAdminCadangan = admin && !kepsek && (p.status === 'disetujui' || p.status === 'hasil_dilaporkan');
+    const bisaSelesaikan = admin && p.status === 'hasil_dilaporkan';
+    const bisaBridge = admin && !kepsek && (p.status === 'disetujui' || p.status === 'hasil_dilaporkan' || p.status === 'selesai');
     const linkWADirect = !admin ? buatLinkWAAdmin(susunTeksWAPelatihKeAdmin(p)) : '';
+
+    const borderColor = p.status === 'selesai'
+      ? '#2563eb'
+      : (p.status === 'hasil_dilaporkan'
+          ? '#7c3aed'
+          : (p.status === 'disetujui'
+              ? '#10b981'
+              : (p.status === 'revisi' || p.status === 'ditolak' ? '#ef4444' : '#f59e0b')));
 
     const pesertaHtml = peserta.length > 0
       ? `
@@ -1107,7 +1521,7 @@ function renderPengajuanLomba() {
                 <th>Kelas</th>
                 <th>Cabang / Bidang</th>
                 <th>Peran</th>
-                ${bisaBridge ? '<th style="width:130px;">Catat Prestasi</th>' : ''}
+                ${bisaBridge ? '<th style="width:130px;">Catat Manual</th>' : ''}
               </tr>
             </thead>
             <tbody>
@@ -1135,7 +1549,7 @@ function renderPengajuanLomba() {
       : '<div class="muted" style="font-size:0.84rem; margin-top:8px;">Belum ada santri delegasi dilampirkan.</div>';
 
     return `
-      <div class="card mb-0" style="padding:18px; border-left:4px solid ${p.status === 'disetujui' || p.status === 'selesai' ? '#10b981' : (p.status === 'revisi' || p.status === 'ditolak' ? '#ef4444' : '#f59e0b')};">
+      <div class="card mb-0" style="padding:18px; border-left:4px solid ${borderColor};">
         <div class="jurnal-top">
           <div>
             <div class="jurnal-title">${escapeHtml(p.nama_lomba)}</div>
@@ -1161,7 +1575,7 @@ function renderPengajuanLomba() {
         ${p.catatan_pelatih ? `<p class="muted" style="margin-top:8px; font-size:0.86rem;"><strong>Catatan Pelatih:</strong> ${escapeHtml(p.catatan_pelatih)}</p>` : ''}
 
         ${renderBoxStatusReview(p)}
-
+        ${renderBoxLaporanHasil(p)}
         ${pesertaHtml}
 
         <div class="jurnal-footer">
@@ -1171,10 +1585,23 @@ function renderPengajuanLomba() {
             ${!admin ? `<a href="${escapeHtml(linkWADirect)}" target="_blank" rel="noopener" class="btn btn-success btn-sm btn-direct-wa-card" data-id="${p.id}">📲 WA Admin</a>` : ''}
             <button type="button" class="btn btn-soft btn-sm btn-salin-wa-lomba" data-id="${p.id}">${admin ? '📋 Salin Info WA' : '📋 Salin WA'}</button>
           </div>
+
           <div class="inline-actions">
             ${bisaEditPelatih ? `
               <button type="button" class="btn btn-primary btn-sm btn-edit-pengajuan" data-id="${p.id}">✏️ ${p.status === 'revisi' ? 'Perbaiki & Kirim Ulang' : 'Edit'}</button>
               <button type="button" class="btn btn-danger btn-sm btn-hapus-pengajuan" data-id="${p.id}">Batalkan</button>
+            ` : ''}
+
+            ${bisaLaporHasilPelatih ? `
+              <button type="button" class="btn btn-primary btn-sm btn-lapor-hasil" data-id="${p.id}">
+                🏅 ${p.status === 'hasil_dilaporkan' ? 'Edit Laporan Hasil' : 'Laporkan Hasil & Prestasi'}
+              </button>
+            ` : ''}
+
+            ${bisaLaporHasilAdminCadangan ? `
+              <button type="button" class="btn btn-soft btn-sm btn-lapor-hasil" data-id="${p.id}">
+                🏅 ${p.status === 'hasil_dilaporkan' ? 'Edit Hasil (Admin)' : 'Isi Hasil (Cadangan)'}
+              </button>
             ` : ''}
 
             ${admin && (p.status === 'diajukan' || p.status === 'revisi') ? `
@@ -1184,9 +1611,13 @@ function renderPengajuanLomba() {
               <button type="button" class="btn btn-soft btn-sm btn-edit-pengajuan" data-id="${p.id}">✏️</button>
             ` : ''}
 
+            ${bisaSelesaikan ? `
+              <button type="button" class="btn btn-success btn-sm btn-selesaikan-lomba" data-id="${p.id}">🏁 Selesaikan &amp; Arsipkan</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-kembalikan-hasil" data-id="${p.id}">↩️ Minta Lengkapi Hasil</button>
+            ` : ''}
+
             ${bisaBridge ? `
               <button type="button" class="btn btn-soft btn-sm btn-ke-program-lomba" data-id="${p.id}">➡️ Isi Program Lomba (03.07)</button>
-              ${p.status === 'disetujui' ? `<button type="button" class="btn btn-primary btn-sm btn-review-pengajuan" data-id="${p.id}" data-aksi="selesai">🏁 Tandai Selesai</button>` : ''}
             ` : ''}
 
             ${admin ? `<button type="button" class="btn btn-danger btn-sm btn-hapus-pengajuan" data-id="${p.id}" title="Hapus permanen">🗑️</button>` : ''}
@@ -1198,13 +1629,13 @@ function renderPengajuanLomba() {
 }
 
 // ============================================================
-// 4. MODAL HELPERS (INFO LOMBA & PENGAJUAN DELEGASI)
+// 5. MODAL HELPERS (INFO LOMBA & PENGAJUAN DELEGASI)
 // ============================================================
-function updateStatusBrosurUI(statusElId, url, nama) {
+function updateStatusBrosurUI(statusElId, url, nama, labelJenis = 'Brosur') {
   const el = $(statusElId);
   if (!el) return;
   if (url) {
-    el.innerHTML = `✅ File tersimpan di Drive: <a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:#2563eb; font-weight:700; text-decoration:underline;">${escapeHtml(nama || 'Lihat Brosur ↗')}</a> <span class="muted">(pilih file baru jika ingin mengganti)</span>`;
+    el.innerHTML = `✅ ${escapeHtml(labelJenis)} tersimpan di Drive: <a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:#2563eb; font-weight:700; text-decoration:underline;">${escapeHtml(nama || 'Lihat File ↗')}</a> <span class="muted">(pilih file baru jika ingin mengganti)</span>`;
   } else {
     el.innerHTML = 'Opsional (maks. 8 MB, PDF/JPG/PNG). File otomatis masuk ke folder <strong>Berkas Perlombaan</strong> di Google Drive.';
   }
@@ -1217,7 +1648,7 @@ function bukaModalInfoLomba(item = null) {
   $('ilBrosurUrl').value = item?.brosur_url || '';
   $('ilBrosurNama').value = item?.brosur_nama || '';
   if ($('ilFileBrosur')) $('ilFileBrosur').value = '';
-  updateStatusBrosurUI('ilBrosurStatus', item?.brosur_url || '', item?.brosur_nama || '');
+  updateStatusBrosurUI('ilBrosurStatus', item?.brosur_url || '', item?.brosur_nama || '', 'Brosur');
   $('judulModalInfoLomba').textContent = item ? '✏️ Edit Info Lomba' : '📢 Posting Info Lomba Baru';
 
   if (item) {
@@ -1311,7 +1742,7 @@ async function bukaModalPengajuan({ infoItem = null, editItem = null } = {}) {
     draftPeserta = [];
   }
 
-  updateStatusBrosurUI('plBrosurStatus', $('plBrosurUrl').value, $('plBrosurNama').value);
+  updateStatusBrosurUI('plBrosurStatus', $('plBrosurUrl').value, $('plBrosurNama').value, 'Brosur');
 
   $('plSumberSiswa').value = $('plEkskul').value ? 'ekskul' : 'semua';
   isiDropdownKelasDelegasi();
@@ -1323,7 +1754,7 @@ async function bukaModalPengajuan({ infoItem = null, editItem = null } = {}) {
 }
 
 // ============================================================
-// 5. SAMBUNGAN OTOMATIS KE FORM 03.07 & 03.08
+// 6. SAMBUNGAN OTOMATIS KE FORM 03.07 & 03.08
 // ============================================================
 function aktifkanSubTabBinaPrestasi(targetId) {
   const viewBP = $('viewBinaPrestasi');
@@ -1387,7 +1818,7 @@ async function salinInfoWALomba(p) {
 }
 
 // ============================================================
-// 6. INISIALISASI EVENT LISTENER
+// 7. INISIALISASI EVENT LISTENER
 // ============================================================
 export function initPengajuanLombaModule(context) {
   ctx = context;
@@ -1440,6 +1871,153 @@ export function initPengajuanLombaModule(context) {
     showToast('Membuka WhatsApp Admin Bina Prestasi...');
   });
 
+  // Modal Laporan Hasil & Prestasi
+  const tutupHasil = () => $('modalLaporanHasilLomba')?.classList.add('hidden');
+  $('btnTutupModalHasil')?.addEventListener('click', tutupHasil);
+  $('btnBatalHasil')?.addEventListener('click', tutupHasil);
+  $('modalLaporanHasilLomba')?.addEventListener('click', (e) => {
+    if (e.target === $('modalLaporanHasilLomba')) tutupHasil();
+  });
+
+  document.querySelectorAll('input[name="hlTipeHasil"]').forEach((r) => {
+    r.addEventListener('change', sinkronTampilanFormHasil);
+  });
+  $('hlStatusTim')?.addEventListener('change', sinkronTampilanFormHasil);
+
+  $('hlTabelPesertaBody')?.addEventListener('change', (e) => {
+    const sel = e.target.closest('.hl-status-peserta');
+    if (!sel) return;
+    const tr = sel.closest('tr');
+    const isJuara = sel.value === 'juara';
+    const inpCap = tr?.querySelector('.hl-capaian-peserta');
+    const inpFile = tr?.querySelector('.hl-file-peserta');
+    if (inpCap) {
+      inpCap.disabled = !isJuara;
+      if (!isJuara) inpCap.value = '';
+      else inpCap.focus();
+    }
+    if (inpFile) {
+      inpFile.disabled = !isJuara;
+      if (!isJuara) inpFile.value = '';
+    }
+  });
+
+  $('formLaporanHasilLomba')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!activeHasilPengajuan) return;
+
+    const p = activeHasilPengajuan;
+    const tipe = document.querySelector('input[name="hlTipeHasil"]:checked')?.value || 'tim';
+    const btn = $('btnSimpanHasilLomba');
+    const teksAsli = btn.textContent;
+
+    const isJuaraTim = ($('hlStatusTim')?.value || 'juara') === 'juara';
+    const namaTim = $('hlNamaTim').value.trim();
+    const kelasTim = $('hlKelasTim').value.trim();
+    const capaianTim = $('hlCapaianTim').value.trim();
+    const evaluasi = $('hlEvaluasi').value.trim();
+
+    if (tipe === 'tim' && isJuaraTim) {
+      if (!namaTim) return alert('Nama tim wajib diisi.');
+      if (!capaianTim) return alert('Capaian / peringkat juara tim wajib diisi.');
+    }
+
+    const pesertaRows = [];
+    if (tipe === 'individu') {
+      const trs = Array.from($('hlTabelPesertaBody')?.querySelectorAll('tr[data-peserta-id]') || []);
+      for (const tr of trs) {
+        const st = tr.querySelector('.hl-status-peserta')?.value || 'peserta';
+        const cap = tr.querySelector('.hl-capaian-peserta')?.value.trim() || '';
+        const nama = tr.dataset.nama || 'Santri';
+        if (st === 'juara' && !cap) {
+          return alert(`Isi capaian juara untuk ${nama} terlebih dahulu.`);
+        }
+        pesertaRows.push({
+          id: Number(tr.dataset.pesertaId),
+          nama_siswa: nama,
+          status_hasil: st,
+          capaian: st === 'juara' ? cap : null,
+          fileInput: tr.querySelector('.hl-file-peserta')?.files?.[0] || null,
+          bukti_url: tr.dataset.oldUrl || null,
+          bukti_nama: tr.dataset.oldNama || null
+        });
+      }
+    }
+
+    btn.disabled = true;
+
+    try {
+      let buktiUtamaUrl = $('hlBuktiUtamaUrl').value || null;
+      let buktiUtamaNama = $('hlBuktiUtamaNama').value || null;
+      const fileUtama = $('hlFileBuktiUtama')?.files?.[0] || null;
+      if (fileUtama) {
+        btn.textContent = '⏳ Mengunggah bukti ke Drive...';
+        const up = await unggahBerkasLombaKeDrive(fileUtama, p.nama_lomba, 'Bukti_Prestasi');
+        buktiUtamaUrl = up.fileUrl;
+        buktiUtamaNama = up.fileName;
+      }
+
+      const pesertaPayload = [];
+      for (const row of pesertaRows) {
+        let bUrl = row.bukti_url;
+        let bNama = row.bukti_nama;
+        if (row.status_hasil === 'juara' && row.fileInput) {
+          btn.textContent = `⏳ Mengunggah sertifikat ${row.nama_siswa}...`;
+          const up = await unggahBerkasLombaKeDrive(row.fileInput, `${p.nama_lomba}_${row.nama_siswa}`, 'Sertifikat');
+          bUrl = up.fileUrl;
+          bNama = up.fileName;
+        }
+        pesertaPayload.push({
+          id: row.id,
+          status_hasil: row.status_hasil,
+          capaian: row.capaian,
+          bukti_url: bUrl,
+          bukti_nama: bNama
+        });
+      }
+
+      btn.textContent = 'Menyimpan laporan hasil...';
+      const { error } = await supabase.rpc('simpan_laporan_hasil_lomba', {
+        p_pengajuan_id: p.id,
+        p_hasil_tipe: tipe,
+        p_hasil_meraih: tipe === 'tim' ? isJuaraTim : pesertaPayload.some((x) => x.status_hasil === 'juara'),
+        p_hasil_nama_tim: tipe === 'tim' ? namaTim : null,
+        p_hasil_kelas_tim: tipe === 'tim' ? kelasTim : null,
+        p_hasil_capaian_tim: tipe === 'tim' && isJuaraTim ? capaianTim : null,
+        p_hasil_bukti_url: buktiUtamaUrl,
+        p_hasil_bukti_nama: buktiUtamaNama,
+        p_hasil_evaluasi: evaluasi || null,
+        p_peserta_hasil: pesertaPayload
+      });
+      if (error) throw error;
+
+      tutupHasil();
+      await muatPengajuanLomba();
+
+      const updatedObj = cachedPengajuan.find((x) => x.id === p.id) || {
+        ...p,
+        status: 'hasil_dilaporkan',
+        hasil_tipe: tipe,
+        hasil_meraih_prestasi: tipe === 'tim' ? isJuaraTim : pesertaPayload.some((x) => x.status_hasil === 'juara'),
+        hasil_nama_tim: namaTim,
+        hasil_capaian_tim: capaianTim,
+        hasil_bukti_url: buktiUtamaUrl,
+        hasil_evaluasi: evaluasi
+      };
+
+      if (!isAdmin()) {
+        bukaModalKonfirmasiWA(updatedObj, { isLaporanHasil: true });
+      } else {
+        showToast('Laporan hasil lomba berhasil disimpan! Siap diselesaikan & diarsipkan.');
+      }
+    } catch (err) {
+      alert('Gagal menyimpan laporan hasil: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = teksAsli;
+    }
+  });
+
   // Tutup modal Info Lomba
   const tutupInfo = () => $('modalInfoLomba')?.classList.add('hidden');
   $('btnTutupModalInfoLomba')?.addEventListener('click', tutupInfo);
@@ -1462,9 +2040,9 @@ export function initPengajuanLombaModule(context) {
     try {
       if (fileInput) {
         btn.textContent = '⏳ Mengunggah brosur ke Drive...';
-        const up = await unggahBrosurKeDrive(fileInput, namaLomba);
-        brosurUrl = up.brosur_url;
-        brosurNama = up.brosur_nama;
+        const up = await unggahBerkasLombaKeDrive(fileInput, namaLomba, 'Brosur');
+        brosurUrl = up.fileUrl;
+        brosurNama = up.fileName;
       }
 
       btn.textContent = 'Menyimpan...';
@@ -1616,9 +2194,9 @@ export function initPengajuanLombaModule(context) {
     try {
       if (fileInput) {
         btn.textContent = '⏳ Mengunggah brosur ke Drive...';
-        const up = await unggahBrosurKeDrive(fileInput, namaLomba);
-        brosurUrl = up.brosur_url;
-        brosurNama = up.brosur_nama;
+        const up = await unggahBerkasLombaKeDrive(fileInput, namaLomba, 'Brosur');
+        brosurUrl = up.fileUrl;
+        brosurNama = up.fileName;
       }
 
       btn.textContent = 'Menyimpan pengajuan...';
@@ -1733,6 +2311,86 @@ export function initPengajuanLombaModule(context) {
     if (btnEdit) {
       const p = cachedPengajuan.find((x) => x.id === Number(btnEdit.dataset.id));
       if (p) await bukaModalPengajuan({ editItem: p });
+      return;
+    }
+
+    const btnLapor = e.target.closest('.btn-lapor-hasil');
+    if (btnLapor) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnLapor.dataset.id));
+      if (p) bukaModalLaporanHasil(p);
+      return;
+    }
+
+    const btnSelesai = e.target.closest('.btn-selesaikan-lomba');
+    if (btnSelesai) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnSelesai.dataset.id));
+      if (!p) return;
+
+      const infoOtomatis = p.hasil_meraih_prestasi
+        ? (p.hasil_tipe === 'tim'
+            ? `1 baris tim ("${p.hasil_nama_tim || p.nama_lomba}" — ${p.hasil_capaian_tim}) akan otomatis masuk ke Daftar Prestasi (Form 03.08).`
+            : `Semua santri peraih juara akan otomatis masuk ke Daftar Prestasi (Form 03.08).`)
+        : 'Tidak ada capaian juara yang masuk ke Form 03.08 (tetap tersimpan sebagai arsip partisipasi).';
+
+      const catatan = prompt(
+        `Selesaikan perlombaan "${p.nama_lomba}"?\n\n${infoOtomatis}\n\nTambahkan catatan penutup (opsional):`,
+        ''
+      );
+      if (catatan === null) return;
+
+      btnSelesai.disabled = true;
+      btnSelesai.textContent = 'Menyelesaikan...';
+
+      try {
+        const rev = await getIdentitasReviewerAktif();
+        const { data: hasil, error } = await supabase.rpc('admin_selesaikan_pengajuan_lomba', {
+          p_pengajuan_id: p.id,
+          p_catatan: catatan.trim() || null,
+          p_penyelesai_nama: rev.nama,
+          p_penyelesai_jabatan: rev.jabatan
+        });
+        if (error) throw error;
+
+        const jml = Number(hasil?.jumlah_prestasi_0308 || 0);
+        showToast(
+          jml > 0
+            ? `Perlombaan selesai! ${jml} data prestasi otomatis masuk Form 03.08.`
+            : `Perlombaan "${p.nama_lomba}" ditandai Selesai oleh ${rev.nama} (${rev.jabatan}).`
+        );
+
+        await Promise.all([
+          muatPengajuanLomba(),
+          muatDaftarPrestasi()
+        ]);
+        ctx.onDataChanged?.();
+      } catch (err) {
+        alert('Gagal menyelesaikan perlombaan: ' + err.message);
+        btnSelesai.disabled = false;
+        btnSelesai.textContent = '🏁 Selesaikan & Arsipkan';
+      }
+      return;
+    }
+
+    const btnKembalikan = e.target.closest('.btn-kembalikan-hasil');
+    if (btnKembalikan) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnKembalikan.dataset.id));
+      if (!p) return;
+
+      const catatan = prompt('Tulis catatan bagian laporan hasil yang perlu dilengkapi oleh pelatih (wajib diisi):', '');
+      if (catatan === null) return;
+      if (!catatan.trim()) return alert('Catatan wajib diisi agar pelatih tahu bagian yang perlu dilengkapi.');
+
+      const rev = await getIdentitasReviewerAktif();
+      const { error } = await supabase.rpc('admin_kembalikan_laporan_hasil', {
+        p_pengajuan_id: p.id,
+        p_catatan: catatan.trim(),
+        p_reviewer_nama: rev.nama,
+        p_reviewer_jabatan: rev.jabatan
+      });
+      if (error) return alert('Gagal mengembalikan laporan hasil: ' + error.message);
+
+      showToast('Laporan hasil dikembalikan ke pelatih untuk dilengkapi.');
+      await muatPengajuanLomba();
       return;
     }
 
