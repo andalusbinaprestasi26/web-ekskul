@@ -11,6 +11,142 @@ let cachedPesertaEkskul = [];
 let modeTampilDaftar = 'list'; // 'list' (ringkas per santri) atau 'kartu' (per formulir + TTD)
 
 // ============================================================
+// UI FILTER & CARI SANTRI DI FORM "DAFTARKAN SANTRI KE EKSKUL"
+// (OTOMATIS TANPA PERLU UBAH index.html)
+// ============================================================
+function pastikanUIFilterSiswaAnggota() {
+  const selectSiswa = $('adminPilihSiswa');
+  if (!selectSiswa || $('cariAdminSiswa')) return;
+
+  const filterRow = document.createElement('div');
+  filterRow.style.cssText = 'display:grid; grid-template-columns:1fr minmax(120px, 38%); gap:8px; margin-bottom:8px;';
+  filterRow.innerHTML = `
+    <input
+      type="search"
+      id="cariAdminSiswa"
+      placeholder="Cari nama santri / NIS..."
+      autocomplete="off"
+    />
+    <select id="filterKelasAdminSiswa" title="Saring berdasarkan kelas">
+      <option value="">Semua Kelas</option>
+    </select>
+  `;
+
+  const hintEl = document.createElement('div');
+  hintEl.id = 'hintAdminSiswa';
+  hintEl.className = 'muted hidden';
+  hintEl.style.cssText = 'font-size:0.8rem; margin:-4px 0 8px;';
+
+  selectSiswa.insertAdjacentElement('beforebegin', filterRow);
+  selectSiswa.insertAdjacentElement('beforebegin', hintEl);
+
+  $('cariAdminSiswa')?.addEventListener('input', () => renderAdminPilihSiswa());
+  $('filterKelasAdminSiswa')?.addEventListener('change', () => renderAdminPilihSiswa());
+}
+
+function isiDropdownKelasAdminSiswa() {
+  const selKelas = $('filterKelasAdminSiswa');
+  if (!selKelas) return;
+
+  const prev = selKelas.value;
+  const kelasSet = new Set();
+  for (const s of cachedAdminSiswa) {
+    const k = (s.kelas || '').trim();
+    if (k) kelasSet.add(k);
+  }
+
+  const kelasList = Array.from(kelasSet).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+  selKelas.innerHTML = '<option value="">Semua Kelas</option>' +
+    kelasList.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('');
+
+  if (prev && kelasSet.has(prev)) {
+    selKelas.value = prev;
+  }
+}
+
+function renderAdminPilihSiswa() {
+  const selectEl = $('adminPilihSiswa');
+  const hintEl = $('hintAdminSiswa');
+  if (!selectEl) return;
+
+  const qRaw = ($('cariAdminSiswa')?.value || '').trim().toLowerCase();
+  const kelasFilter = ($('filterKelasAdminSiswa')?.value || '').trim();
+  const nilaiLama = selectEl.value;
+
+  let filtered = cachedAdminSiswa;
+
+  if (kelasFilter) {
+    filtered = filtered.filter((s) => (s.kelas || '').trim() === kelasFilter);
+  }
+
+  if (qRaw) {
+    const qNorm = qRaw.replace(/['`]/g, '');
+    const matched = [];
+    for (const s of filtered) {
+      const nNorm = (s.nama_siswa || '').toLowerCase().replace(/['`]/g, '');
+      const kNorm = (s.kelas || '').toLowerCase();
+      const nisNorm = (s.nis || '').toLowerCase();
+      const words = nNorm.split(/[\s,.()]+/).filter(Boolean);
+
+      if (nNorm.startsWith(qNorm) || nisNorm === qNorm) {
+        matched.push({ rank: 0, s });
+      } else if (words.some((w) => w.startsWith(qNorm)) || nisNorm.startsWith(qNorm)) {
+        matched.push({ rank: 1, s });
+      } else if (nNorm.includes(qNorm) || kNorm.includes(qNorm) || nisNorm.includes(qNorm)) {
+        matched.push({ rank: 2, s });
+      }
+    }
+    matched.sort((a, b) =>
+      a.rank - b.rank ||
+      (a.s.nama_siswa || '').localeCompare(b.s.nama_siswa || '', 'id')
+    );
+    filtered = matched.map((m) => m.s);
+  }
+
+  const filterAktif = Boolean(qRaw || kelasFilter);
+
+  if (hintEl) {
+    if (filterAktif && filtered.length === 0) {
+      hintEl.textContent = 'Tidak ada santri yang cocok dengan filter pencarian.';
+      hintEl.style.color = '#dc2626';
+      hintEl.classList.remove('hidden');
+    } else if (filterAktif && filtered.length === 1) {
+      hintEl.textContent = '✓ 1 santri ditemukan & otomatis dipilih.';
+      hintEl.style.color = '#059669';
+      hintEl.classList.remove('hidden');
+    } else if (filterAktif) {
+      hintEl.textContent = `Menampilkan ${filtered.length} dari ${cachedAdminSiswa.length} santri aktif.`;
+      hintEl.style.color = '#2563eb';
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.textContent = '';
+      hintEl.classList.add('hidden');
+    }
+  }
+
+  if (filtered.length === 0) {
+    selectEl.innerHTML = '<option value="">-- Santri tidak ditemukan --</option>';
+    return;
+  }
+
+  const labelAwal = filterAktif && filtered.length > 1
+    ? `-- Pilih dari ${filtered.length} santri cocok --`
+    : '-- Pilih Santri --';
+
+  selectEl.innerHTML = `<option value="">${escapeHtml(labelAwal)}</option>` +
+    filtered.map((s) => {
+      const nisTag = s.nis ? ` (${s.nis})` : '';
+      return `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas || '-')}${escapeHtml(nisTag)}</option>`;
+    }).join('');
+
+  if (filterAktif && filtered.length === 1) {
+    selectEl.value = String(filtered[0].id);
+  } else if (nilaiLama && filtered.some((s) => String(s.id) === String(nilaiLama))) {
+    selectEl.value = nilaiLama;
+  }
+}
+
+// ============================================================
 // UI TAMBAH AKUN PELATIH (OTOMATIS TANPA UBAH index.html)
 // ============================================================
 function buatSlugEmailPelatih(nama) {
@@ -558,11 +694,12 @@ export async function muatJadwal() {
 export async function muatMasterAdmin() {
   if (ctx.profile.role !== 'admin') return;
   pastikanUITambahPelatih();
+  pastikanUIFilterSiswaAnggota();
 
   const [{ data: ekskul }, { data: pelatih }, { data: siswa }] = await Promise.all([
     supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true).order('nama_ekskul'),
     supabase.from('profiles').select('id, nama_lengkap, email').neq('role', 'nonaktif').order('nama_lengkap'),
-    supabase.from('siswa').select('id, nama_siswa, kelas').eq('aktif', true).order('nama_siswa')
+    supabase.from('siswa').select('id, nis, nama_siswa, kelas').eq('aktif', true).order('nama_siswa')
   ]);
 
   cachedAdminEkskul = ekskul || [];
@@ -598,9 +735,8 @@ export async function muatMasterAdmin() {
   }
 
   renderAdminPilihPelatih($('cariAdminPelatih')?.value || '');
-
-  $('adminPilihSiswa').innerHTML = cachedAdminSiswa
-    .map((s) => `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas)}</option>`).join('');
+  isiDropdownKelasAdminSiswa();
+  renderAdminPilihSiswa();
 }
 
 export async function muatAkunPelatihAdmin() {
@@ -1219,6 +1355,7 @@ export function initJadwalModule(context) {
 
   if (ctx.profile?.role === 'admin') {
     pastikanUITambahPelatih();
+    pastikanUIFilterSiswaAnggota();
   }
 
   $('cariAdminPelatih')?.addEventListener('input', (e) => {
@@ -1657,19 +1794,29 @@ export function initJadwalModule(context) {
 
   $('formTambahAnggota').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const siswaId = Number($('adminPilihSiswa').value);
+    const ekskulId = Number($('adminPilihEkskulSiswa').value);
+    if (!siswaId) return showToast('Silakan pilih santri terlebih dahulu.');
+    if (!ekskulId) return showToast('Silakan pilih cabang ekskul terlebih dahulu.');
+
     const { error } = await supabase
       .from('anggota_ekskul')
       .upsert(
         [{
-          siswa_id: Number($('adminPilihSiswa').value),
-          ekskul_id: Number($('adminPilihEkskulSiswa').value),
+          siswa_id: siswaId,
+          ekskul_id: ekskulId,
           tahun_ajaran: '2026/2027',
           aktif: true
         }],
         { onConflict: 'ekskul_id,siswa_id,tahun_ajaran' }
       );
     if (error) return alert(error.message);
+
     showToast('Santri berhasil ditambahkan ke peserta ekskul!');
+    if ($('cariAdminSiswa')) {
+      $('cariAdminSiswa').value = '';
+      renderAdminPilihSiswa();
+    }
     await muatPesertaEkskul();
     ctx.onMasterChanged();
   });
