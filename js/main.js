@@ -1,4 +1,4 @@
-import { supabase, $, showToast, escapeHtml, getTodayISO, getMonthRange } from './config.js';
+import { supabase, $, showToast, escapeHtml, getTodayISO, getMonthRange, formatTanggalSingkatID } from './config.js';
 import { initJurnalModule, deteksiLokasiGPS, muatDropdownEkskul, muatRiwayat } from './jurnal.js';
 import * as jadwalMod from './jadwal.js';
 import { initBinaPrestasiModule, muatProgramLomba, muatDaftarPrestasi } from './bina-prestasi.js';
@@ -11,13 +11,6 @@ const VIEW_META = {
   viewJadwal: ['Jadwal & Master Data', 'Kelola jadwal kegiatan, akun pembina & daftar peserta'],
   viewPendaftaran: ['Pendaftaran Santri', 'Persetujuan formulir angket minat & pendaftaran santri'],
   viewBinaPrestasi: ['Lomba & Prestasi', 'Info & pengajuan lomba, program tahunan & arsip prestasi santri']
-};
-
-const VIEW_META_KEPSEK = {
-  viewDashboard: ['Dashboard Pimpinan', 'Pemantauan eksekutif ekstrakurikuler, kehadiran & prestasi santri'],
-  viewRiwayat: ['Rekap & Validasi Jurnal', 'Pantau kehadiran pelatih, persetujuan jurnal & cetak laporan resmi'],
-  viewJadwal: ['Jadwal Ekstrakurikuler', 'Pantau jadwal latihan, pembina aktif & cetak Form 03.02'],
-  viewBinaPrestasi: ['Lomba & Prestasi', 'Persetujuan (ACC) pengajuan lomba, program tahunan & arsip prestasi']
 };
 
 const BULAN_NAMA_ID = [
@@ -41,9 +34,547 @@ let activeProfile = null;
 let isKepsekMode = false;
 let daftarPelatihCache = [];
 
+// State khusus Pusat Persetujuan Kepala Sekolah
+let kepsekTab = 'lomba_acc'; // 'lomba_acc' | 'lomba_selesai' | 'jurnal_acc'
+let kepsekData = { lombaAcc: [], lombaSelesai: [], jurnalMenunggu: [] };
+
 function deteksiModeKepsek(user, profile) {
   const jab = (user?.user_metadata?.jabatan || profile?.jabatan || '').trim();
   return profile?.role === 'admin' && /kepala\s*sekolah|pimpinan/i.test(jab);
+}
+
+function getIdentitasKepsek() {
+  const jab = (activeUser?.user_metadata?.jabatan || activeProfile?.jabatan || '').trim();
+  return {
+    nama: activeProfile?.nama_lengkap || 'Kepala Sekolah',
+    jabatan: jab || 'Kepala Sekolah'
+  };
+}
+
+function formatRupiahRingkas(n) {
+  const val = Number(n || 0);
+  if (!val) return 'Gratis';
+  return 'Rp ' + val.toLocaleString('id-ID');
+}
+
+function amanLink(url) {
+  const u = (url || '').trim();
+  if (!u) return '';
+  return /^https?:\/\//i.test(u) ? u : 'https://' + u;
+}
+
+// ============================================================
+// MODE KHUSUS KEPALA SEKOLAH — HEADER & PUSAT PERSETUJUAN MINIMALIS
+// ============================================================
+function pasangHeaderMinimalisKepsek(user, profile) {
+  const jab = (user?.user_metadata?.jabatan || profile?.jabatan || 'Kepala Sekolah').trim();
+  const mainWrap = document.querySelector('.main-wrap');
+  if (!mainWrap) return;
+
+  let header = $('kepsekHeader');
+  if (!header) {
+    header = document.createElement('header');
+    header.id = 'kepsekHeader';
+    header.className = 'kepsek-topbar';
+    header.innerHTML = `
+      <div class="kepsek-topbar-inner">
+        <div class="kepsek-brand">
+          <img src="logo.png" alt="Logo Al-Andalus" />
+          <div>
+            <div class="kepsek-brand-title" id="kepsekHeaderName">-</div>
+            <div class="kepsek-brand-sub" id="kepsekHeaderRole">Kepala Sekolah</div>
+          </div>
+        </div>
+
+        <nav class="kepsek-nav" aria-label="Menu Kepala Sekolah">
+          <button type="button" class="kepsek-nav-btn active" data-kepsek-view="viewDashboard">
+            <span>✓ Persetujuan</span>
+            <span id="kepsekTotalBadge" class="kepsek-count-dot hidden">0</span>
+          </button>
+          <button type="button" class="kepsek-nav-btn" data-kepsek-view="viewBinaPrestasi">
+            <span>🏆 Lomba &amp; Surat</span>
+          </button>
+          <button type="button" class="kepsek-nav-btn" data-kepsek-view="viewRiwayat">
+            <span>🗂️ Rekap Jurnal</span>
+          </button>
+          <button type="button" class="kepsek-nav-btn" data-kepsek-view="viewJadwal">
+            <span>📅 Jadwal</span>
+          </button>
+        </nav>
+
+        <div class="kepsek-actions">
+          <button type="button" id="btnKepsekSandi" class="kepsek-icon-pill" title="Ganti Kata Sandi">🔑 Sandi</button>
+          <button type="button" id="btnKepsekLogout" class="kepsek-icon-pill" title="Keluar">Keluar</button>
+        </div>
+      </div>
+    `;
+    mainWrap.prepend(header);
+
+    header.querySelectorAll('[data-kepsek-view]').forEach((btn) => {
+      btn.addEventListener('click', () => switchView(btn.dataset.kepsekView));
+    });
+    $('btnKepsekSandi')?.addEventListener('click', bukaModalGantiSandi);
+    $('btnKepsekLogout')?.addEventListener('click', async () => {
+      await supabase.auth.signOut();
+      location.reload();
+    });
+  }
+
+  $('kepsekHeaderName').textContent = profile.nama_lengkap || 'Kepala Sekolah';
+  $('kepsekHeaderRole').textContent = `${jab} • Al-Andalus`;
+}
+
+function pastikanHubPersetujuanKepsek() {
+  const dash = $('viewDashboard');
+  if (!dash) return null;
+
+  let hub = $('kepsekApprovalHub');
+  if (hub) return hub;
+
+  hub = document.createElement('div');
+  hub.id = 'kepsekApprovalHub';
+  hub.innerHTML = `
+    <div class="kepsek-hero">
+      <div>
+        <h2 id="kepsekGreeting">Pusat Persetujuan</h2>
+        <p id="kepsekHeroSub">Fokus pada pengajuan lomba, penyelesaian hasil, dan validasi jurnal yang memerlukan keputusan Anda.</p>
+      </div>
+      <div class="inline-actions">
+        <button type="button" id="btnKepsekRefreshHub" class="kepsek-icon-pill">🔄 Segarkan</button>
+      </div>
+    </div>
+
+    <div class="kepsek-tabs-grid">
+      <button type="button" class="kepsek-tab-card active" data-ktab="lomba_acc">
+        <div>
+          <span class="kepsek-tab-label">ACC Pengajuan Lomba</span>
+          <span class="kepsek-tab-sub">Menunggu persetujuan</span>
+        </div>
+        <span id="kCountLombaAcc" class="kepsek-tab-num">0</span>
+      </button>
+
+      <button type="button" class="kepsek-tab-card" data-ktab="lomba_selesai">
+        <div>
+          <span class="kepsek-tab-label">Selesaikan Lomba</span>
+          <span class="kepsek-tab-sub">Hasil sudah dilaporkan</span>
+        </div>
+        <span id="kCountLombaSelesai" class="kepsek-tab-num">0</span>
+      </button>
+
+      <button type="button" class="kepsek-tab-card" data-ktab="jurnal_acc">
+        <div>
+          <span class="kepsek-tab-label">Validasi Jurnal Ekskul</span>
+          <span class="kepsek-tab-sub">Jurnal pelatih menunggu</span>
+        </div>
+        <span id="kCountJurnalAcc" class="kepsek-tab-num">0</span>
+      </button>
+    </div>
+
+    <div id="kepsekInboxBody" class="kepsek-list">
+      <div class="kepsek-empty">Memuat antrean persetujuan...</div>
+    </div>
+
+    <div class="kepsek-stats-toggle-row">
+      <button type="button" id="btnKepsekToggleStats" class="kepsek-icon-pill">
+        📊 Tampilkan Ringkasan Statistik &amp; Grafik
+      </button>
+    </div>
+  `;
+
+  dash.prepend(hub);
+
+  hub.querySelectorAll('[data-ktab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      kepsekTab = btn.dataset.ktab;
+      hub.querySelectorAll('[data-ktab]').forEach((b) => b.classList.toggle('active', b.dataset.ktab === kepsekTab));
+      renderKepsekInbox();
+    });
+  });
+
+  $('btnKepsekRefreshHub')?.addEventListener('click', muatAntreanPersetujuanKepsek);
+
+  $('btnKepsekToggleStats')?.addEventListener('click', () => {
+    const shown = document.body.classList.toggle('kepsek-show-stats');
+    $('btnKepsekToggleStats').textContent = shown
+      ? '▲ Sembunyikan Statistik & Grafik'
+      : '📊 Tampilkan Ringkasan Statistik & Grafik';
+  });
+
+  $('kepsekInboxBody')?.addEventListener('click', handleAksiPersetujuanKepsek);
+
+  return hub;
+}
+
+async function muatAntreanPersetujuanKepsek() {
+  if (!isKepsekMode) return;
+  pastikanHubPersetujuanKepsek();
+
+  const [{ data: lombaRows }, { data: jurnalRows }] = await Promise.all([
+    supabase
+      .from('pengajuan_lomba')
+      .select(`
+        *,
+        pelatih:pelatih_id (nama_lengkap),
+        ekskul:ekskul_id (nama_ekskul),
+        peserta:pengajuan_lomba_peserta (nama_siswa, kelas, cabang_tanding, peran, status_hasil, capaian, bukti_url)
+      `)
+      .in('status', ['diajukan', 'hasil_dilaporkan'])
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('jurnal_kegiatan')
+      .select('*, ekskul:ekskul_id (nama_ekskul), pelatih:pelatih_id (nama_lengkap)')
+      .eq('status_validasi', 'menunggu')
+      .order('tanggal', { ascending: false })
+      .limit(30)
+  ]);
+
+  const lList = lombaRows || [];
+  kepsekData = {
+    lombaAcc: lList.filter((x) => x.status === 'diajukan'),
+    lombaSelesai: lList.filter((x) => x.status === 'hasil_dilaporkan'),
+    jurnalMenunggu: jurnalRows || []
+  };
+
+  // Auto-pilih tab pertama yang ada isinya jika tab aktif kosong
+  if (kepsekTab === 'lomba_acc' && kepsekData.lombaAcc.length === 0) {
+    if (kepsekData.lombaSelesai.length > 0) kepsekTab = 'lomba_selesai';
+    else if (kepsekData.jurnalMenunggu.length > 0) kepsekTab = 'jurnal_acc';
+  }
+
+  const totalPending = kepsekData.lombaAcc.length + kepsekData.lombaSelesai.length + kepsekData.jurnalMenunggu.length;
+
+  const setNum = (id, n) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = String(n);
+    el.classList.toggle('has-pending', n > 0);
+  };
+  setNum('kCountLombaAcc', kepsekData.lombaAcc.length);
+  setNum('kCountLombaSelesai', kepsekData.lombaSelesai.length);
+  setNum('kCountJurnalAcc', kepsekData.jurnalMenunggu.length);
+
+  const badgeTop = $('kepsekTotalBadge');
+  if (badgeTop) {
+    if (totalPending > 0) {
+      badgeTop.textContent = String(totalPending);
+      badgeTop.classList.remove('hidden');
+    } else {
+      badgeTop.classList.add('hidden');
+    }
+  }
+
+  document.querySelectorAll('#kepsekApprovalHub [data-ktab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.ktab === kepsekTab);
+  });
+
+  renderKepsekInbox();
+}
+
+function renderKepsekInbox() {
+  const body = $('kepsekInboxBody');
+  if (!body) return;
+
+  // TAB 1: ACC PENGAJUAN LOMBA
+  if (kepsekTab === 'lomba_acc') {
+    const list = kepsekData.lombaAcc;
+    if (list.length === 0) {
+      body.innerHTML = `
+        <div class="kepsek-empty">
+          <strong>✓ Semua pengajuan lomba sudah ditinjau</strong>
+          Tidak ada pengajuan lomba baru yang menunggu persetujuan saat ini.
+        </div>
+      `;
+      return;
+    }
+
+    body.innerHTML = list.map((p) => {
+      const peserta = p.peserta || [];
+      const brosur = amanLink(p.brosur_url);
+      const juknis = amanLink(p.link_juknis);
+      const listSantriHtml = peserta.length > 0
+        ? peserta.map((s, i) => `<div>${i + 1}. <strong>${escapeHtml(s.nama_siswa)}</strong> (${escapeHtml(s.kelas || '-')})${s.cabang_tanding ? ` — ${escapeHtml(s.cabang_tanding)}` : ''}</div>`).join('')
+        : '<div class="muted">Belum ada daftar santri dilampirkan.</div>';
+
+      return `
+        <article class="kepsek-item">
+          <div class="kepsek-item-head">
+            <div>
+              <div class="kepsek-item-title">${escapeHtml(p.nama_lomba)}</div>
+              <div class="kepsek-item-meta">
+                ${escapeHtml(p.penyelenggara)} &bull; Pengaju: <strong>${escapeHtml(p.pelatih?.nama_lengkap || '-')}</strong>${p.ekskul?.nama_ekskul ? ` (${escapeHtml(p.ekskul.nama_ekskul)})` : ''}
+              </div>
+            </div>
+            <span class="badge badge-menunggu">Menunggu ACC</span>
+          </div>
+
+          <div class="kepsek-chips">
+            <span class="kepsek-chip">${escapeHtml(p.jenjang || 'SMA')}</span>
+            <span class="kepsek-chip">${escapeHtml(p.tingkat || 'Kabupaten/Kota')}</span>
+            <span class="kepsek-chip">${escapeHtml(p.mode_pelaksanaan || 'Offline')}</span>
+            ${p.tanggal_pelaksanaan ? `<span class="kepsek-chip">📅 ${escapeHtml(formatTanggalSingkatID(p.tanggal_pelaksanaan))}</span>` : ''}
+            <span class="kepsek-chip">💰 ${escapeHtml(formatRupiahRingkas(p.estimasi_biaya))}</span>
+            <span class="kepsek-chip">👥 ${peserta.length} Santri</span>
+          </div>
+
+          ${p.catatan_pelatih ? `<p class="muted" style="margin:8px 0 0; font-size:0.84rem;">"${escapeHtml(p.catatan_pelatih)}"</p>` : ''}
+
+          <details class="kepsek-details">
+            <summary>Lihat daftar santri delegasi (${peserta.length}) ▾</summary>
+            <div class="kepsek-details-body">${listSantriHtml}</div>
+          </details>
+
+          <div class="kepsek-item-foot">
+            <div class="inline-actions">
+              ${brosur ? `<a href="${escapeHtml(brosur)}" target="_blank" rel="noopener" class="kepsek-icon-pill" style="text-decoration:none;">📎 Brosur ↗</a>` : ''}
+              ${juknis ? `<a href="${escapeHtml(juknis)}" target="_blank" rel="noopener" class="kepsek-icon-pill" style="text-decoration:none;">🔗 Link ↗</a>` : ''}
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-success btn-sm btn-k-review-lomba" data-id="${p.id}" data-aksi="disetujui">✓ Setujui (ACC)</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-k-review-lomba" data-id="${p.id}" data-aksi="revisi">↩️ Revisi</button>
+              <button type="button" class="btn btn-danger btn-sm btn-k-review-lomba" data-id="${p.id}" data-aksi="ditolak">✕ Tolak</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+    return;
+  }
+
+  // TAB 2: SELESAIKAN HASIL LOMBA
+  if (kepsekTab === 'lomba_selesai') {
+    const list = kepsekData.lombaSelesai;
+    if (list.length === 0) {
+      body.innerHTML = `
+        <div class="kepsek-empty">
+          <strong>✓ Tidak ada laporan hasil yang menunggu penyelesaian</strong>
+          Laporan hasil dari pelatih akan otomatis muncul di sini untuk Anda sahkan ke arsip prestasi.
+        </div>
+      `;
+      return;
+    }
+
+    body.innerHTML = list.map((p) => {
+      const peserta = p.peserta || [];
+      const bukti = amanLink(p.hasil_bukti_url);
+      let ringkasHasil = '';
+      if (p.hasil_tipe === 'individu') {
+        const juara = peserta.filter((s) => s.status_hasil === 'juara' && (s.capaian || '').trim());
+        ringkasHasil = juara.length > 0
+          ? juara.map((s) => `🏆 <strong>${escapeHtml(s.nama_siswa)}</strong> (${escapeHtml(s.kelas || '-')}) — ${escapeHtml(s.capaian)}`).join('<br/>')
+          : '📋 Berpartisipasi (belum meraih juara)';
+      } else {
+        ringkasHasil = p.hasil_meraih_prestasi
+          ? `🏆 <strong>${escapeHtml(p.hasil_nama_tim || 'Tim Al-Andalus')}</strong> — ${escapeHtml(p.hasil_capaian_tim || 'Meraih Prestasi')} <span class="muted">(1 baris tim di Form 03.08)</span>`
+          : '📋 Berpartisipasi (belum meraih juara)';
+      }
+
+      return `
+        <article class="kepsek-item">
+          <div class="kepsek-item-head">
+            <div>
+              <div class="kepsek-item-title">${escapeHtml(p.nama_lomba)}</div>
+              <div class="kepsek-item-meta">
+                ${escapeHtml(p.penyelenggara)} &bull; Pelatih: <strong>${escapeHtml(p.pelatih?.nama_lengkap || '-')}</strong> (${escapeHtml(p.jenjang || '-')})
+              </div>
+            </div>
+            <span class="badge badge-menunggu">Hasil Dilaporkan</span>
+          </div>
+
+          <div style="margin-top:10px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; font-size:0.86rem; color:#0f172a; line-height:1.5;">
+            ${ringkasHasil}
+            ${p.hasil_evaluasi ? `<div class="muted" style="margin-top:5px; font-size:0.82rem;">Evaluasi: ${escapeHtml(p.hasil_evaluasi)}</div>` : ''}
+          </div>
+
+          <div class="kepsek-item-foot">
+            <div class="inline-actions">
+              ${bukti ? `<a href="${escapeHtml(bukti)}" target="_blank" rel="noopener" class="kepsek-icon-pill" style="text-decoration:none;">🏆 Bukti Sertifikat/Piala ↗</a>` : '<span class="muted" style="font-size:0.8rem;">Tanpa lampiran bukti</span>'}
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-success btn-sm btn-k-selesai-lomba" data-id="${p.id}">🏁 Selesaikan &amp; Arsipkan</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-k-kembali-hasil" data-id="${p.id}">↩️ Minta Lengkapi</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+    return;
+  }
+
+  // TAB 3: VALIDASI JURNAL EKSKUL
+  const jList = kepsekData.jurnalMenunggu;
+  if (jList.length === 0) {
+    body.innerHTML = `
+      <div class="kepsek-empty">
+        <strong>✓ Semua jurnal latihan sudah tervalidasi</strong>
+        Tidak ada jurnal pelatih yang menunggu persetujuan.
+      </div>
+    `;
+    return;
+  }
+
+  body.innerHTML = jList.map((j) => {
+    const foto = amanLink(j.foto_url || j.foto_drive_url || j.url_foto || '');
+    return `
+      <article class="kepsek-item">
+        <div class="kepsek-item-head">
+          <div>
+            <div class="kepsek-item-title">${escapeHtml(j.ekskul?.nama_ekskul || 'Ekstrakurikuler')}</div>
+            <div class="kepsek-item-meta">
+              ${escapeHtml(formatTanggalSingkatID(j.tanggal))} &bull; Pelatih: <strong>${escapeHtml(j.pelatih?.nama_lengkap || '-')}</strong>
+            </div>
+          </div>
+          <span class="badge badge-menunggu">Hadir ${Math.round(Number(j.persentase_hadir || 0))}%</span>
+        </div>
+
+        <div style="margin-top:8px; font-size:0.85rem; color:#334155;">
+          <strong>Materi:</strong> ${escapeHtml(j.materi || '-')}
+          ${j.kegiatan ? `<div class="muted" style="margin-top:2px;">Kegiatan: ${escapeHtml(j.kegiatan)}</div>` : ''}
+        </div>
+
+        <div class="kepsek-item-foot">
+          <div class="inline-actions">
+            ${foto ? `<a href="${escapeHtml(foto)}" target="_blank" rel="noopener" class="kepsek-icon-pill" style="text-decoration:none;">📷 Lihat Foto ↗</a>` : ''}
+            <button type="button" class="kepsek-icon-pill btn-k-buka-rekap">Detail di Rekap →</button>
+          </div>
+          <div class="inline-actions">
+            <button type="button" class="btn btn-success btn-sm btn-k-val-jurnal" data-id="${j.id}" data-aksi="disetujui">✓ Setujui</button>
+            <button type="button" class="btn btn-danger btn-sm btn-k-val-jurnal" data-id="${j.id}" data-aksi="ditolak">✕ Tolak</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+async function handleAksiPersetujuanKepsek(e) {
+  const btnBukaRekap = e.target.closest('.btn-k-buka-rekap');
+  if (btnBukaRekap) {
+    switchView('viewRiwayat');
+    return;
+  }
+
+  // 1. ACC / Revisi / Tolak Pengajuan Lomba
+  const btnLomba = e.target.closest('.btn-k-review-lomba');
+  if (btnLomba) {
+    const id = Number(btnLomba.dataset.id);
+    const aksi = btnLomba.dataset.aksi;
+    const p = kepsekData.lombaAcc.find((x) => x.id === id);
+    if (!p) return;
+
+    let catatan = '';
+    if (aksi === 'revisi' || aksi === 'ditolak') {
+      const msg = aksi === 'revisi' ? 'Tulis catatan perbaikan untuk pelatih (wajib):' : 'Alasan penolakan (opsional):';
+      const val = prompt(msg, '');
+      if (val === null) return;
+      if (aksi === 'revisi' && !val.trim()) return alert('Catatan revisi wajib diisi.');
+      catatan = val.trim();
+    } else {
+      const val = prompt(`Setujui (ACC) "${p.nama_lomba}"?\nTambahkan catatan singkat (opsional):`, '');
+      if (val === null) return;
+      catatan = val.trim();
+    }
+
+    const rev = getIdentitasKepsek();
+    btnLomba.disabled = true;
+    const { error } = await supabase
+      .from('pengajuan_lomba')
+      .update({
+        status: aksi,
+        catatan_admin: catatan || null,
+        reviewed_by: activeProfile.id,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by_name: rev.nama,
+        reviewed_by_jabatan: rev.jabatan,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id);
+
+    if (error) {
+      btnLomba.disabled = false;
+      return alert('Gagal memperbarui status: ' + error.message);
+    }
+
+    showToast(`"${p.nama_lomba}" berhasil diperbarui (${aksi}) oleh ${rev.nama}.`);
+    await Promise.all([muatAntreanPersetujuanKepsek(), muatPengajuanLomba(), muatDashboardKPI()]);
+    return;
+  }
+
+  // 2. Selesaikan & Arsipkan Hasil Lomba -> Otomatis ke 03.08
+  const btnSelesai = e.target.closest('.btn-k-selesai-lomba');
+  if (btnSelesai) {
+    const id = Number(btnSelesai.dataset.id);
+    const p = kepsekData.lombaSelesai.find((x) => x.id === id);
+    if (!p) return;
+
+    const catatan = prompt(`Selesaikan & arsipkan "${p.nama_lomba}"?\nData prestasi akan otomatis masuk Daftar Prestasi (03.08).\n\nCatatan penutup (opsional):`, '');
+    if (catatan === null) return;
+
+    const rev = getIdentitasKepsek();
+    btnSelesai.disabled = true;
+    btnSelesai.textContent = 'Menyelesaikan...';
+
+    const { data: hasil, error } = await supabase.rpc('admin_selesaikan_pengajuan_lomba', {
+      p_pengajuan_id: id,
+      p_catatan: catatan.trim() || null,
+      p_penyelesai_nama: rev.nama,
+      p_penyelesai_jabatan: rev.jabatan
+    });
+
+    if (error) {
+      btnSelesai.disabled = false;
+      btnSelesai.textContent = '🏁 Selesaikan & Arsipkan';
+      return alert('Gagal menyelesaikan lomba: ' + error.message);
+    }
+
+    const jml = Number(hasil?.jumlah_prestasi_0308 || 0);
+    showToast(jml > 0 ? `Selesai! ${jml} baris prestasi otomatis masuk Form 03.08.` : `"${p.nama_lomba}" ditandai Selesai.`);
+    await Promise.all([muatAntreanPersetujuanKepsek(), muatPengajuanLomba(), muatDaftarPrestasi(), muatDashboardKPI()]);
+    return;
+  }
+
+  // 3. Kembalikan Laporan Hasil agar dilengkapi Pelatih
+  const btnKembali = e.target.closest('.btn-k-kembali-hasil');
+  if (btnKembali) {
+    const id = Number(btnKembali.dataset.id);
+    const catatan = prompt('Tulis catatan bagian laporan hasil yang perlu dilengkapi pelatih (wajib):', '');
+    if (catatan === null) return;
+    if (!catatan.trim()) return alert('Catatan wajib diisi.');
+
+    const rev = getIdentitasKepsek();
+    const { error } = await supabase.rpc('admin_kembalikan_laporan_hasil', {
+      p_pengajuan_id: id,
+      p_catatan: catatan.trim(),
+      p_reviewer_nama: rev.nama,
+      p_reviewer_jabatan: rev.jabatan
+    });
+    if (error) return alert('Gagal mengembalikan laporan: ' + error.message);
+
+    showToast('Laporan hasil dikembalikan ke pelatih untuk dilengkapi.');
+    await Promise.all([muatAntreanPersetujuanKepsek(), muatPengajuanLomba()]);
+    return;
+  }
+
+  // 4. Validasi Cepat Jurnal Ekskul
+  const btnJurnal = e.target.closest('.btn-k-val-jurnal');
+  if (btnJurnal) {
+    const id = Number(btnJurnal.dataset.id);
+    const aksi = btnJurnal.dataset.aksi;
+    if (aksi === 'ditolak' && !confirm('Tolak jurnal kegiatan ini?')) return;
+
+    btnJurnal.disabled = true;
+    const { error } = await supabase
+      .from('jurnal_kegiatan')
+      .update({ status_validasi: aksi })
+      .eq('id', id);
+
+    if (error) {
+      btnJurnal.disabled = false;
+      return alert('Gagal memvalidasi jurnal: ' + error.message);
+    }
+
+    showToast(aksi === 'disetujui' ? 'Jurnal berhasil disetujui!' : 'Jurnal ditolak.');
+    await Promise.all([muatAntreanPersetujuanKepsek(), muatRiwayat(), muatDashboardKPI()]);
+  }
 }
 
 function terapkanModeKepsekUI(user, profile) {
@@ -51,44 +582,20 @@ function terapkanModeKepsekUI(user, profile) {
   isKepsekMode = deteksiModeKepsek(user, profile);
 
   document.body.classList.toggle('mode-kepsek', isKepsekMode);
+  document.body.classList.remove('kepsek-show-stats');
   $('userRoleBadge').textContent = jab || profile.role;
 
   if (!isKepsekMode) {
-    $('bannerKepsekMode')?.remove();
+    $('kepsekHeader')?.remove();
+    $('kepsekApprovalHub')?.remove();
     return;
   }
 
-  // Sesuaikan label menu & tombol cepat agar ramah Pimpinan
-  const navJadwalLabel = document.querySelector('.nav-item[data-view="viewJadwal"] span:last-child');
-  if (navJadwalLabel) navJadwalLabel.textContent = 'Jadwal Ekskul';
-
-  const quickJadwal = document.querySelector('.quick-btn[data-goto="viewJadwal"]');
-  if (quickJadwal) {
-    const st = quickJadwal.querySelector('strong');
-    const sm = quickJadwal.querySelector('small');
-    if (st) st.textContent = 'Jadwal Kegiatan Ekskul';
-    if (sm) sm.textContent = 'Pantau jadwal latihan, pembina & cetak Form 03.02';
+  pasangHeaderMinimalisKepsek(user, profile);
+  pastikanHubPersetujuanKepsek();
+  if ($('kepsekGreeting')) {
+    $('kepsekGreeting').textContent = `Pusat Persetujuan — ${profile.nama_lengkap}`;
   }
-
-  // Pasang banner eksekutif di bagian atas Dashboard
-  const dash = $('viewDashboard');
-  if (dash && !$('bannerKepsekMode')) {
-    const banner = document.createElement('div');
-    banner.id = 'bannerKepsekMode';
-    banner.className = 'kepsek-banner';
-    banner.innerHTML = `
-      <div>
-        <h3>🎓 Mode Pimpinan — ${escapeHtml(jab || 'Kepala Sekolah')}</h3>
-        <p>Selamat datang, <strong>${escapeHtml(profile.nama_lengkap)}</strong>. Akses difokuskan untuk pemantauan, persetujuan (ACC) jurnal &amp; lomba, serta cetak laporan resmi tanpa risiko mengubah master data.</p>
-      </div>
-      <span class="kepsek-pill">👁️ Pantau • ✓ ACC • 🖨️ Cetak</span>
-    `;
-    dash.prepend(banner);
-  }
-
-  const [title, subtitle] = VIEW_META_KEPSEK.viewDashboard;
-  $('pageTitle').textContent = title;
-  $('pageSubtitle').textContent = subtitle;
 }
 
 function saringDaftarPelatih(list, keyword) {
@@ -167,25 +674,32 @@ function switchView(viewId) {
   }
 
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewId));
+  document.querySelectorAll('[data-kepsek-view]').forEach((n) => n.classList.toggle('active', n.dataset.kepsekView === viewId));
   document.querySelectorAll('.view-section').forEach((sec) => {
     const show = sec.id === viewId;
     sec.classList.toggle('active', show);
     sec.classList.toggle('hidden', !show);
   });
 
-  const metaMap = isKepsekMode ? VIEW_META_KEPSEK : VIEW_META;
-  const [title, subtitle] = metaMap[viewId] || VIEW_META[viewId] || ['Portal Ekstrakurikuler', ''];
+  const [title, subtitle] = VIEW_META[viewId] || ['Portal Ekstrakurikuler', ''];
   $('pageTitle').textContent = title;
   $('pageSubtitle').textContent = subtitle;
 
-  // Muat ulang data sandi pelatih otomatis saat Admin operasional membuka tab Jadwal & Master Data
+  if (viewId === 'viewDashboard' && isKepsekMode) {
+    muatAntreanPersetujuanKepsek();
+  }
+
   if (viewId === 'viewJadwal' && activeProfile?.role === 'admin' && !isKepsekMode) {
     jadwalMod.muatAkunPelatihAdmin?.();
   }
 
-  // Muat ulang info & pengajuan lomba otomatis saat membuka tab Lomba & Prestasi
   if (viewId === 'viewBinaPrestasi') {
-    muatPengajuanLomba();
+    if (isKepsekMode) {
+      const btnTab = $('viewBinaPrestasi')?.querySelector('[data-subtab="subPengajuanLomba"]');
+      btnTab?.click();
+    } else {
+      muatPengajuanLomba();
+    }
   }
 
   $('sidebar').classList.remove('open');
@@ -263,7 +777,7 @@ function setLoginMode(mode) {
 }
 
 // ============================================================
-// VISUALISASI GRAFIK DASHBOARD (OTOMATIS TANPA UBAH index.html)
+// VISUALISASI GRAFIK DASHBOARD
 // ============================================================
 function pastikanContainerGrafikDashboard() {
   let wrap = $('dashChartsWrap');
@@ -333,7 +847,6 @@ function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
     $('dashChartTotalSesi').textContent = `${jurnalBulan.length} Sesi`;
   }
 
-  // 1. Grafik Batang Horizontal per Cabang Ekskul
   const barWrap = $('dashBarEkskulBody');
   if (barWrap) {
     if (jurnalBulan.length === 0) {
@@ -378,7 +891,6 @@ function renderDashboardCharts(jurnalBulan, ekskulAktif, ym) {
     }
   }
 
-  // 2. Donut Chart Status Validasi (SVG) + Perbandingan Cabang SMP vs SMA
   const donutWrap = $('dashDonutStatusBody');
   if (donutWrap) {
     const disetujui = jurnalBulan.filter((j) => j.status_validasi === 'disetujui').length;
@@ -540,7 +1052,6 @@ async function masukKeAplikasi(user) {
     el.classList.toggle('hidden', !isAdmin);
   });
 
-  // Aktifkan mode khusus Kepala Sekolah jika jabatan = Kepala Sekolah / Pimpinan
   terapkanModeKepsekUI(user, profile);
 
   const banner = $('bannerGantiSandi');
@@ -550,7 +1061,7 @@ async function masukKeAplikasi(user) {
   }
 
   if (!modulesInitialized) {
-    initJurnalModule({ user, profile, onDataChanged: muatDashboardKPI });
+    initJurnalModule({ user, profile, onDataChanged: async () => { await muatDashboardKPI(); if (isKepsekMode) await muatAntreanPersetujuanKepsek(); } });
     jadwalMod.initJadwalModule({
       profile,
       onMasterChanged: async () => {
@@ -558,7 +1069,7 @@ async function masukKeAplikasi(user) {
         await muatDashboardKPI();
       }
     });
-    initPengajuanLombaModule({ profile, onDataChanged: muatDashboardKPI });
+    initPengajuanLombaModule({ profile, onDataChanged: async () => { await muatDashboardKPI(); if (isKepsekMode) await muatAntreanPersetujuanKepsek(); } });
     initBinaPrestasiModule({ profile, onDataChanged: muatDashboardKPI });
     modulesInitialized = true;
   }
@@ -577,8 +1088,9 @@ async function masukKeAplikasi(user) {
     muatPengajuanLomba()
   ];
 
-  // Hanya Admin operasional yang perlu memuat master data, akun pelatih & pendaftaran santri
-  if (!isKepsekMode) {
+  if (isKepsekMode) {
+    tugasMuat.push(muatAntreanPersetujuanKepsek());
+  } else {
     tugasMuat.push(
       jadwalMod.muatMasterAdmin(),
       jadwalMod.muatAkunPelatihAdmin?.(),
@@ -590,8 +1102,10 @@ async function masukKeAplikasi(user) {
 }
 
 function tampilkanLogin() {
-  document.body.classList.remove('mode-kepsek');
+  document.body.classList.remove('mode-kepsek', 'kepsek-show-stats');
   isKepsekMode = false;
+  $('kepsekHeader')?.remove();
+  $('kepsekApprovalHub')?.remove();
   $('loginSection').classList.remove('hidden');
   $('appSection').classList.add('hidden');
   if ($('cariLoginPelatih')) $('cariLoginPelatih').value = '';
