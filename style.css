@@ -1156,11 +1156,13 @@ tbody tr:last-child td {
   margin-top: 6px;
 }
 
-/* Daftar Presensi Santri */
+/* ==========================================================================
+   DAFTAR PRESENSI SANTRI — TOMBOL PILL HADIR / SAKIT / IZIN / ALPA
+   ========================================================================== */
 .presensi-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .presensi-item,
@@ -1169,41 +1171,133 @@ tbody tr:last-child td {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 10px 16px;
+  padding: 12px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
+  border-radius: 12px;
+  background: #ffffff;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
+
 .presensi-item:hover,
 .presensi-row:hover {
   border-color: var(--primary-border);
-  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.06);
 }
 
 .status-pills,
-.status-group {
-  display: flex;
+.status-group,
+.presensi-list div:has(> label input[type="radio"]) {
+  display: inline-flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-.status-pill {
-  display: inline-flex;
+.status-pill,
+.presensi-list label:has(input[type="radio"]),
+.presensi-item label:has(input[type="radio"]),
+.presensi-row label:has(input[type="radio"]) {
+  position: relative;
+  display: inline-flex !important;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: #ffffff;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 13px !important;
+  margin: 0 !important;
+  border-radius: 999px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
   font-size: 0.8rem;
   font-weight: 700;
+  line-height: 1.2;
   cursor: pointer;
+  user-select: none;
+  transition: all 0.16s ease;
 }
-.status-pill input {
-  width: auto;
-  margin: 0;
-  accent-color: var(--primary);
+
+.status-pill:hover,
+.presensi-list label:has(input[type="radio"]):hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+
+/* Sembunyikan bulatan radio bawaan browser */
+.status-pill input[type="radio"],
+.presensi-list label input[type="radio"] {
+  position: absolute !important;
+  opacity: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  pointer-events: none;
+}
+
+/* Cegah kotak ganda jika teks dibungkus <span> */
+.status-pill span,
+.presensi-list label:has(input[type="radio"]) span {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  color: inherit !important;
+}
+
+/* Titik indikator kecil pada tombol terpilih */
+.status-pill:has(input[type="radio"]:checked)::before,
+.presensi-list label:has(input[type="radio"]:checked)::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* Aktif: HADIR (Hijau Emerald) */
+.status-pill:nth-of-type(1):has(input[type="radio"]:checked),
+.presensi-list label:nth-of-type(1):has(input[type="radio"]:checked),
+.presensi-list label:has(input[value="Hadir" i]:checked),
+.presensi-list label:has(input[value="H" i]:checked) {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.16);
+}
+
+/* Aktif: SAKIT (Kuning Amber) */
+.status-pill:nth-of-type(2):has(input[type="radio"]:checked),
+.presensi-list label:nth-of-type(2):has(input[type="radio"]:checked),
+.presensi-list label:has(input[value="Sakit" i]:checked),
+.presensi-list label:has(input[value="S" i]:checked) {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+  box-shadow: 0 2px 6px rgba(245, 158, 11, 0.16);
+}
+
+/* Aktif: IZIN (Biru Portal) */
+.status-pill:nth-of-type(3):has(input[type="radio"]:checked),
+.presensi-list label:nth-of-type(3):has(input[type="radio"]:checked),
+.presensi-list label:has(input[value="Izin" i]:checked),
+.presensi-list label:has(input[value="I" i]:checked) {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #1d4ed8;
+  box-shadow: 0 2px 6px rgba(59, 130, 246, 0.16);
+}
+
+/* Aktif: ALPA (Merah Tegas) */
+.status-pill:nth-of-type(4):has(input[type="radio"]:checked),
+.presensi-list label:nth-of-type(4):has(input[type="radio"]:checked),
+.presensi-list label:has(input[value="Alpa" i]:checked),
+.presensi-list label:has(input[value="Alpha" i]:checked),
+.presensi-list label:has(input[value="A" i]:checked) {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #dc2626;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.16);
 }
 
 /* Tanda Tangan Canvas */
@@ -1345,543 +1439,19 @@ tbody tr:last-child td {
   .toast {
     left: 14px;
     right: 14px;
-
-/* ==========================================================================
-   MODE KHUSUS KEPALA SEKOLAH — MINIMALIS & FOKUS PERSETUJUAN (APPROVAL HUB)
-   Aktif otomatis saat body memiliki class .mode-kepsek
-   ========================================================================== */
-body.mode-kepsek {
-  background: #f8fafc !important;
-  color: #0f172a;
-}
-
-/* Hilangkan sidebar & topbar bawaan, diganti header minimalis di atas */
-body.mode-kepsek .sidebar,
-body.mode-kepsek .sidebar-backdrop,
-body.mode-kepsek .topbar {
-  display: none !important;
-}
-
-body.mode-kepsek .app-shell {
-  display: block !important;
-}
-
-body.mode-kepsek .main-wrap {
-  margin-left: 0 !important;
-  width: 100% !important;
-  min-height: 100vh;
-}
-
-body.mode-kepsek .content-area {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 20px 16px 56px !important;
-}
-
-/* Header Minimalis Khusus Kepala Sekolah */
-.kepsek-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 60;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.kepsek-topbar-inner {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 12px 16px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.kepsek-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.kepsek-brand img {
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
-}
-
-.kepsek-brand-title {
-  font-size: 0.96rem;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.15;
-}
-
-.kepsek-brand-sub {
-  font-size: 0.75rem;
-  color: #64748b;
-  font-weight: 600;
-}
-
-.kepsek-nav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: #f1f5f9;
-  padding: 4px;
-  border-radius: 12px;
-  overflow-x: auto;
-  max-width: 100%;
-}
-
-.kepsek-nav-btn {
-  border: 0;
-  background: transparent;
-  color: #475569;
-  font-family: inherit;
-  font-size: 0.83rem;
-  font-weight: 700;
-  padding: 7px 13px;
-  border-radius: 9px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.kepsek-nav-btn:hover {
-  color: #0f172a;
-}
-
-.kepsek-nav-btn.active {
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-}
-
-.kepsek-count-dot {
-  background: #ef4444;
-  color: #ffffff;
-  font-size: 0.7rem;
-  font-weight: 800;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.kepsek-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.kepsek-icon-pill {
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #334155;
-  font-family: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  padding: 6px 11px;
-  border-radius: 9px;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.kepsek-icon-pill:hover {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
-/* Dashboard Minimalis: Sembunyikan widget ramai secara default (bisa dibuka via tombol toggle) */
-body.mode-kepsek #viewDashboard .stats-grid,
-body.mode-kepsek #viewDashboard #dashChartsWrap,
-body.mode-kepsek #viewDashboard > .grid-2 {
-  display: none;
-}
-
-body.mode-kepsek.kepsek-show-stats #viewDashboard .stats-grid {
-  display: grid;
-  margin-top: 16px;
-}
-
-body.mode-kepsek.kepsek-show-stats #viewDashboard #dashChartsWrap {
-  display: grid;
-}
-
-/* Kartu & Antrean Persetujuan Minimalis */
-.kepsek-hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.kepsek-hero h2 {
-  margin: 0;
-  font-size: 1.3rem;
-  font-weight: 800;
-  color: #0f172a;
-  letter-spacing: -0.02em;
-}
-
-.kepsek-hero p {
-  margin: 3px 0 0;
-  font-size: 0.86rem;
-  color: #64748b;
-}
-
-.kepsek-tabs-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-bottom: 18px;
-}
-
-@media (max-width: 640px) {
-  .kepsek-tabs-grid {
-    grid-template-columns: 1fr;
   }
-}
 
-.kepsek-tab-card {
-  text-align: left;
-  background: #ffffff;
-  border: 1.5px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 14px 16px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.kepsek-tab-card:hover {
-  border-color: #cbd5e1;
-}
-
-.kepsek-tab-card.active {
-  border-color: #0f172a;
-  background: #ffffff;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
-}
-
-.kepsek-tab-label {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: #64748b;
-  display: block;
-}
-
-.kepsek-tab-sub {
-  font-size: 0.74rem;
-  color: #94a3b8;
-  display: block;
-  margin-top: 2px;
-}
-
-.kepsek-tab-num {
-  font-size: 1.5rem;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1;
-}
-
-.kepsek-tab-num.has-pending {
-  color: #d97706;
-}
-
-.kepsek-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.kepsek-item {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 18px 20px;
-  transition: border-color 0.15s ease;
-}
-
-.kepsek-item:hover {
-  border-color: #cbd5e1;
-}
-
-.kepsek-item-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.kepsek-item-title {
-  font-size: 1.02rem;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.kepsek-item-meta {
-  font-size: 0.83rem;
-  color: #64748b;
-  margin-top: 2px;
-}
-
-.kepsek-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.kepsek-chip {
-  font-size: 0.76rem;
-  font-weight: 600;
-  color: #334155;
-  background: #f1f5f9;
-  padding: 3px 10px;
-  border-radius: 999px;
-}
-
-.kepsek-details {
-  margin-top: 10px;
-  font-size: 0.84rem;
-  color: #334155;
-}
-
-.kepsek-details summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: #2563eb;
-  list-style: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.kepsek-details summary::-webkit-details-marker {
-  display: none;
-}
-
-.kepsek-details-body {
-  margin-top: 8px;
-  padding: 10px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  line-height: 1.55;
-}
-
-.kepsek-item-foot {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid #f1f5f9;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.kepsek-empty {
-  text-align: center;
-  background: #ffffff;
-  border: 1px dashed #cbd5e1;
-  border-radius: 14px;
-  padding: 34px 20px;
-  color: #64748b;
-}
-
-.kepsek-empty strong {
-  display: block;
-  color: #0f172a;
-  font-size: 0.98rem;
-  margin-bottom: 4px;
-}
-
-.kepsek-stats-toggle-row {
-  margin-top: 18px;
-  display: flex;
-  justify-content: center;
-}
-
-/* Penyesuaian halus tampilan bersih pada tab lain di Mode Kepala Sekolah */
-body.mode-kepsek .card {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
-  border-color: #e2e8f0 !important;
-}
-
-/* Sembunyikan menu/panel operasional admin & pelatih */
-body.mode-kepsek #viewJadwal > .admin-only,
-body.mode-kepsek #viewJadwal thead th.admin-only,
-body.mode-kepsek #viewJadwal tbody td:nth-child(9),
-body.mode-kepsek #viewJadwal .btn-lepas-pelatih,
-body.mode-kepsek #viewJadwal .btn-pilih-tugaskan,
-body.mode-kepsek #daftarRiwayatJurnal .btn-hapus-jurnal,
-body.mode-kepsek #daftarRiwayatJurnal .btn-delete-jurnal,
-body.mode-kepsek #subProgramLomba > .card.admin-only,
-body.mode-kepsek #subDaftarPrestasi > .card.admin-only,
-body.mode-kepsek #subProgramLomba table thead th.admin-only,
-body.mode-kepsek #subProgramLomba table tbody td:nth-child(16),
-body.mode-kepsek #subDaftarPrestasi table thead th.admin-only,
-body.mode-kepsek #subDaftarPrestasi table tbody td:nth-child(8),
-body.mode-kepsek #subPengajuanLomba > .card:first-child,
-body.mode-kepsek #btnAjukanLombaMandiri,
-body.mode-kepsek #listPengajuanLomba .btn-edit-pengajuan,
-body.mode-kepsek #listPengajuanLomba .btn-hapus-pengajuan,
-body.mode-kepsek #listPengajuanLomba .btn-ke-program-lomba,
-body.mode-kepsek #listPengajuanLomba .btn-catat-prestasi-santri,
-body.mode-kepsek #listPengajuanLomba table th:nth-child(6),
-body.mode-kepsek #listPengajuanLomba table td:nth-child(6) {
-  display: none !important;
-}
-/* ==========================================================================
-   TOMBOL PILIHAN PRESENSI SANTRI (HADIR / SAKIT / IZIN / ALPA) — GAYA PILL
-   ========================================================================== */
-.presensi-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.presensi-item:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-}
-
-.status-pills {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.status-pill {
-  position: relative;
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 13px !important;
-  margin: 0 !important;
-  border-radius: 999px;
-  border: 1.5px solid #e2e8f0;
-  background: #f8fafc;
-  color: #64748b;
-  font-size: 0.8rem;
-  font-weight: 700;
-  line-height: 1.2;
-  cursor: pointer;
-  user-select: none;
-  transition: all 0.16s ease;
-}
-
-.status-pill:hover {
-  border-color: #93c5fd;
-  background: #eff6ff;
-  color: #1e3a8a;
-}
-
-/* Sembunyikan bulatan radio bawaan browser */
-.status-pill input[type="radio"] {
-  position: absolute !important;
-  opacity: 0 !important;
-  width: 0 !important;
-  height: 0 !important;
-  margin: 0 !important;
-  pointer-events: none;
-}
-
-/* Cegah gaya ganda jika teks dibungkus <span> */
-.status-pill span {
-  background: transparent !important;
-  border: 0 !important;
-  padding: 0 !important;
-  color: inherit !important;
-}
-
-/* Titik indikator kecil saat dipilih */
-.status-pill:has(input[type="radio"]:checked)::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  flex-shrink: 0;
-}
-
-/* Status Aktif: HADIR (Hijau Emerald — senada dengan badge Hadir di atas) */
-.status-pill:nth-child(1):has(input[type="radio"]:checked),
-.status-pill:has(input[value="Hadir" i]:checked),
-.status-pill:has(input[value="H" i]:checked) {
-  background: #ecfdf5;
-  border-color: #10b981;
-  color: #047857;
-  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.16);
-}
-
-/* Status Aktif: SAKIT (Amber / Kuning Hangat) */
-.status-pill:nth-child(2):has(input[type="radio"]:checked),
-.status-pill:has(input[value="Sakit" i]:checked),
-.status-pill:has(input[value="S" i]:checked) {
-  background: #fffbeb;
-  border-color: #f59e0b;
-  color: #b45309;
-  box-shadow: 0 2px 6px rgba(245, 158, 11, 0.16);
-}
-
-/* Status Aktif: IZIN (Biru Portal) */
-.status-pill:nth-child(3):has(input[type="radio"]:checked),
-.status-pill:has(input[value="Izin" i]:checked),
-.status-pill:has(input[value="I" i]:checked) {
-  background: #eff6ff;
-  border-color: #3b82f6;
-  color: #1d4ed8;
-  box-shadow: 0 2px 6px rgba(59, 130, 246, 0.16);
-}
-
-/* Status Aktif: ALPA (Merah Tegas) */
-.status-pill:nth-child(4):has(input[type="radio"]:checked),
-.status-pill:has(input[value="Alpa" i]:checked),
-.status-pill:has(input[value="Alpha" i]:checked),
-.status-pill:has(input[value="A" i]:checked) {
-  background: #fef2f2;
-  border-color: #ef4444;
-  color: #dc2626;
-  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.16);
-}
-
-/* Tampilan HP: 4 tombol sejajar rapi agar mudah diketuk jempol */
-@media (max-width: 600px) {
-  .status-pills {
+  .status-pills,
+  .status-group,
+  .presensi-list div:has(> label input[type="radio"]) {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     width: 100%;
     gap: 6px;
   }
-  .status-pill {
+
+  .status-pill,
+  .presensi-list label:has(input[type="radio"]) {
     padding: 8px 6px !important;
     font-size: 0.78rem;
   }
