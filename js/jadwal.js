@@ -10,6 +10,197 @@ let cachedAdminSiswa = [];
 let cachedPesertaEkskul = [];
 let modeTampilDaftar = 'list'; // 'list' (ringkas per santri) atau 'kartu' (per formulir + TTD)
 
+// ============================================================
+// UI TAMBAH AKUN PELATIH (OTOMATIS TANPA UBAH index.html)
+// ============================================================
+function buatSlugEmailPelatih(nama) {
+  const slug = (nama || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '');
+  return slug ? `${slug}@ekskul.andalus.sch.id` : '';
+}
+
+function pastikanUITambahPelatih() {
+  // 1. Tombol "+ Tambah Akun Pelatih" di header kartu Monitoring & Manajemen Kata Sandi Pelatih
+  const btnMuatAkun = $('btnMuatAkunPelatih');
+  if (btnMuatAkun && !$('btnBukaTambahPelatih')) {
+    const btnTambah = document.createElement('button');
+    btnTambah.type = 'button';
+    btnTambah.id = 'btnBukaTambahPelatih';
+    btnTambah.className = 'btn btn-primary btn-sm';
+    btnTambah.textContent = '+ Tambah Akun Pelatih';
+    btnMuatAkun.insertAdjacentElement('beforebegin', btnTambah);
+    btnTambah.addEventListener('click', () => bukaModalTambahPelatih());
+  }
+
+  // 2. Perbarui catatan di bawah form "Tugaskan Pelatih ke Ekskul" menjadi tombol pintas
+  const formTugaskan = $('formTugaskanPelatih');
+  if (formTugaskan && !$('btnQuickTambahPelatih')) {
+    const note = formTugaskan.querySelector('.small-note');
+    if (note) {
+      note.innerHTML = 'Pelatih belum punya akun? <button type="button" id="btnQuickTambahPelatih" style="background:none; border:none; color:#2563eb; font-weight:700; cursor:pointer; padding:0; text-decoration:underline;">+ Buat Akun Pelatih Baru di sini</button>';
+      $('btnQuickTambahPelatih')?.addEventListener('click', () => {
+        const ekskulTerpilih = $('adminPilihEkskulPelatih')?.value || '';
+        bukaModalTambahPelatih(ekskulTerpilih);
+      });
+    }
+  }
+
+  // 3. Modal Tambah Akun Pelatih
+  if (!$('modalTambahPelatih')) {
+    const modal = document.createElement('div');
+    modal.id = 'modalTambahPelatih';
+    modal.className = 'hidden';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;';
+    modal.innerHTML = `
+      <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+        <div class="card" style="width:100%; max-width:470px; margin:0; padding:24px;">
+          <div class="card-head" style="margin-bottom:14px;">
+            <div>
+              <h3 style="margin:0; color:#1e3a8a;">👤 Tambah Akun Pelatih Baru</h3>
+              <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Akun langsung aktif untuk login di portal &amp; presensi rapat tanpa lewat SQL.</p>
+            </div>
+            <button type="button" id="btnTutupModalTambahPelatih" class="icon-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <form id="formTambahPelatihBaru">
+            <div class="form-group">
+              <label for="inBaruNamaPelatih">Nama Lengkap Pelatih *</label>
+              <input type="text" id="inBaruNamaPelatih" placeholder="Contoh: Ustadz Ahmad Fauzi / Suandi" autocomplete="off" required />
+            </div>
+
+            <div class="form-group">
+              <label for="inBaruSandiPelatih">Kata Sandi Awal (min. 6 karakter) *</label>
+              <input type="text" id="inBaruSandiPelatih" value="12345678" minlength="6" required />
+              <div class="muted" style="font-size:0.78rem; margin-top:4px;">Default standar <strong>12345678</strong> (pelatih akan diminta ganti mandiri saat masuk).</div>
+            </div>
+
+            <div class="form-group">
+              <label for="inBaruEkskulPelatih">Langsung Tugaskan ke Ekskul (Opsional)</label>
+              <select id="inBaruEkskulPelatih">
+                <option value="">-- Nanti saja (buat akun dulu) --</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="inBaruEmailPelatih">Email Sistem (Otomatis dari Nama)</label>
+              <input type="email" id="inBaruEmailPelatih" placeholder="Otomatis terisi..." />
+              <div class="muted" style="font-size:0.76rem; margin-top:4px;">Pelatih tetap login cukup dengan memilih namanya tanpa mengetik email.</div>
+            </div>
+
+            <p id="errTambahPelatih" class="error-text hidden" style="margin-bottom:12px;"></p>
+
+            <div class="inline-actions" style="justify-content:flex-end;">
+              <button type="button" id="btnBatalTambahPelatih" class="btn btn-ghost">Batal</button>
+              <button type="submit" id="btnSimpanTambahPelatih" class="btn btn-primary">✓ Buat Akun Pelatih</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const tutup = () => $('modalTambahPelatih')?.classList.add('hidden');
+    $('btnTutupModalTambahPelatih')?.addEventListener('click', tutup);
+    $('btnBatalTambahPelatih')?.addEventListener('click', tutup);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) tutup();
+    });
+
+    // Auto-preview email berdasarkan nama selama Admin tidak mengetik email manual
+    $('inBaruEmailPelatih')?.addEventListener('input', () => {
+      $('inBaruEmailPelatih').dataset.manual = $('inBaruEmailPelatih').value.trim() ? '1' : '';
+    });
+    $('inBaruNamaPelatih')?.addEventListener('input', (e) => {
+      const emailEl = $('inBaruEmailPelatih');
+      if (emailEl && !emailEl.dataset.manual) {
+        emailEl.value = buatSlugEmailPelatih(e.target.value);
+      }
+    });
+
+    $('formTambahPelatihBaru')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = $('errTambahPelatih');
+      const btn = $('btnSimpanTambahPelatih');
+      errEl.classList.add('hidden');
+
+      const nama = $('inBaruNamaPelatih').value.trim();
+      const sandi = $('inBaruSandiPelatih').value.trim() || '12345678';
+      const emailManual = $('inBaruEmailPelatih').dataset.manual ? $('inBaruEmailPelatih').value.trim() : null;
+      const ekskulVal = $('inBaruEkskulPelatih').value;
+      const ekskulId = ekskulVal ? Number(ekskulVal) : null;
+
+      if (!nama) {
+        errEl.textContent = 'Nama lengkap pelatih wajib diisi.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (sandi.length < 6) {
+        errEl.textContent = 'Kata sandi awal minimal 6 karakter.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Membuat akun...';
+
+      try {
+        const { data: hasil, error } = await supabase.rpc('admin_tambah_akun_pelatih', {
+          p_nama_lengkap: nama,
+          p_sandi: sandi,
+          p_email: emailManual || null,
+          p_ekskul_id: ekskulId
+        });
+        if (error) throw error;
+
+        tutup();
+        const infoEkskul = ekskulId ? ' & langsung ditugaskan ke ekskul' : '';
+        showToast(`Akun "${hasil?.nama_lengkap || nama}" berhasil dibuat${infoEkskul}! (Sandi: ${sandi})`);
+
+        await Promise.all([
+          muatJadwal(),
+          muatMasterAdmin(),
+          muatAkunPelatihAdmin()
+        ]);
+        ctx.onMasterChanged();
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal membuat akun pelatih.';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✓ Buat Akun Pelatih';
+      }
+    });
+  }
+}
+
+function bukaModalTambahPelatih(defaultEkskulId = '') {
+  pastikanUITambahPelatih();
+  const modal = $('modalTambahPelatih');
+  if (!modal) return;
+
+  $('formTambahPelatihBaru')?.reset();
+  if ($('inBaruSandiPelatih')) $('inBaruSandiPelatih').value = '12345678';
+  if ($('inBaruEmailPelatih')) {
+    $('inBaruEmailPelatih').value = '';
+    $('inBaruEmailPelatih').dataset.manual = '';
+  }
+  $('errTambahPelatih')?.classList.add('hidden');
+
+  const selEkskul = $('inBaruEkskulPelatih');
+  if (selEkskul) {
+    selEkskul.innerHTML = '<option value="">-- Nanti saja (buat akun dulu) --</option>' +
+      cachedAdminEkskul.map((e) => `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}</option>`).join('');
+    if (defaultEkskulId && cachedAdminEkskul.some((e) => String(e.id) === String(defaultEkskulId))) {
+      selEkskul.value = String(defaultEkskulId);
+    }
+  }
+
+  modal.classList.remove('hidden');
+  setTimeout(() => $('inBaruNamaPelatih')?.focus(), 50);
+}
+
 function bukaModalEditJadwal(item) {
   if (!$('modalEditJadwal') || !item) return;
   $('editEkskulId').value = item.id;
@@ -127,11 +318,11 @@ function renderAdminPilihPelatih(keyword = '') {
       hintEl.classList.remove('hidden');
     } else if (aktif && filtered.length === 1) {
       hintEl.textContent = '✓ 1 akun ditemukan & otomatis dipilih.';
-      hintEl.style.color = '#0f766e';
+      hintEl.style.color = '#059669';
       hintEl.classList.remove('hidden');
     } else if (aktif) {
       hintEl.textContent = `Ditemukan ${filtered.length} akun cocok — silakan pilih di bawah.`;
-      hintEl.style.color = '#0f766e';
+      hintEl.style.color = '#2563eb';
       hintEl.classList.remove('hidden');
     } else {
       hintEl.textContent = '';
@@ -306,7 +497,7 @@ export async function muatJadwal() {
 
     if (isAdmin) {
       const chips = e.daftar_pelatih.map((p) => `
-        <span style="display:inline-flex; align-items:center; gap:6px; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px; padding:3px 8px 3px 10px; font-size:0.84rem; margin:2px 4px 2px 0;">
+        <span style="display:inline-flex; align-items:center; gap:6px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:999px; padding:3px 8px 3px 10px; font-size:0.84rem; margin:2px 4px 2px 0;">
           <span>${escapeHtml(p.nama)}</span>
           <button type="button"
             class="btn-lepas-pelatih"
@@ -326,7 +517,7 @@ export async function muatJadwal() {
             class="btn-pilih-tugaskan"
             data-ekskul-id="${e.id}"
             data-ekskul-nama="${escapeHtml(e.nama_ekskul)}"
-            style="border:1px dashed #0f766e; background:#f0fdfa; color:#0f766e; border-radius:999px; padding:2px 9px; font-size:0.78rem; font-weight:600; cursor:pointer;">+ Tugaskan</button>
+            style="border:1px dashed #2563eb; background:#eff6ff; color:#1d4ed8; border-radius:999px; padding:2px 9px; font-size:0.78rem; font-weight:700; cursor:pointer;">+ Tugaskan</button>
         </div>
       `;
     }
@@ -366,6 +557,8 @@ export async function muatJadwal() {
 
 export async function muatMasterAdmin() {
   if (ctx.profile.role !== 'admin') return;
+  pastikanUITambahPelatih();
+
   const [{ data: ekskul }, { data: pelatih }, { data: siswa }] = await Promise.all([
     supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true).order('nama_ekskul'),
     supabase.from('profiles').select('id, nama_lengkap, email').order('nama_lengkap'),
@@ -412,6 +605,8 @@ export async function muatMasterAdmin() {
 
 export async function muatAkunPelatihAdmin() {
   if (ctx.profile?.role !== 'admin') return;
+  pastikanUITambahPelatih();
+
   const tbody = $('tabelAkunPelatihBody');
   const logWrap = $('listLogGantiSandi');
   const badge = $('ringkasanGantiSandi');
@@ -427,7 +622,7 @@ export async function muatAkunPelatihAdmin() {
   if (errAkun) {
     tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Gagal memuat: ${escapeHtml(errAkun.message)}</td></tr>`;
   } else if (!akunList || akunList.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Belum ada akun pelatih.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Belum ada akun pelatih. Klik "+ Tambah Akun Pelatih" di atas.</td></tr>';
   } else {
     const sudah = akunList.filter((a) => a.sudah_ganti_sandi).length;
     const mintaReset = akunList.filter((a) => a.minta_reset_sandi).length;
@@ -457,9 +652,14 @@ export async function muatAkunPelatihAdmin() {
           <td>${statusHtml}</td>
           <td>${escapeHtml(waktu)}</td>
           <td>
-            <button type="button" class="btn ${a.minta_reset_sandi ? 'btn-primary' : 'btn-soft'} btn-sm btn-reset-sandi" data-id="${escapeHtml(a.id)}" data-nama="${escapeHtml(a.nama_lengkap)}">
-              🔄 Reset Sandi
-            </button>
+            <div class="inline-actions" style="flex-wrap:nowrap;">
+              <button type="button" class="btn btn-ghost btn-sm btn-edit-nama-pelatih" data-id="${escapeHtml(a.id)}" data-nama="${escapeHtml(a.nama_lengkap)}" title="Ubah nama pelatih">
+                ✏️ Nama
+              </button>
+              <button type="button" class="btn ${a.minta_reset_sandi ? 'btn-primary' : 'btn-soft'} btn-sm btn-reset-sandi" data-id="${escapeHtml(a.id)}" data-nama="${escapeHtml(a.nama_lengkap)}">
+                🔄 Reset Sandi
+              </button>
+            </div>
           </td>
         </tr>
       `;
@@ -1014,6 +1214,10 @@ async function setujuiSemuaPendaftaran() {
 export function initJadwalModule(context) {
   ctx = context;
 
+  if (ctx.profile?.role === 'admin') {
+    pastikanUITambahPelatih();
+  }
+
   $('cariAdminPelatih')?.addEventListener('input', (e) => {
     renderAdminPilihPelatih(e.target.value);
   });
@@ -1225,9 +1429,33 @@ export function initJadwalModule(context) {
     }
   });
 
-  // Refresh & Reset Kata Sandi Pelatih (Khusus Admin)
+  // Refresh, Edit Nama & Reset Kata Sandi Pelatih (Khusus Admin)
   $('btnMuatAkunPelatih')?.addEventListener('click', muatAkunPelatihAdmin);
   $('tabelAkunPelatihBody')?.addEventListener('click', async (e) => {
+    const btnEditNama = e.target.closest('.btn-edit-nama-pelatih');
+    if (btnEditNama) {
+      const namaLama = btnEditNama.dataset.nama || '';
+      const namaBaru = prompt('Ubah nama lengkap pelatih:', namaLama);
+      if (namaBaru === null) return;
+      const bersih = namaBaru.trim();
+      if (!bersih) return alert('Nama pelatih tidak boleh kosong.');
+      if (bersih === namaLama) return;
+
+      btnEditNama.disabled = true;
+      btnEditNama.textContent = 'Menyimpan...';
+      const { error } = await supabase.rpc('admin_edit_nama_pelatih', {
+        p_pelatih_id: btnEditNama.dataset.id,
+        p_nama_baru: bersih
+      });
+      btnEditNama.disabled = false;
+      btnEditNama.textContent = '✏️ Nama';
+
+      if (error) return alert('Gagal mengubah nama pelatih: ' + error.message);
+      showToast(`Nama pelatih diperbarui menjadi "${bersih}".`);
+      await Promise.all([muatAkunPelatihAdmin(), muatJadwal(), muatMasterAdmin()]);
+      return;
+    }
+
     const btn = e.target.closest('.btn-reset-sandi');
     if (!btn) return;
     const nama = btn.dataset.nama;
