@@ -2,6 +2,7 @@ import { supabase, $, showToast, escapeHtml, getTodayISO, getMonthRange } from '
 import { initJurnalModule, deteksiLokasiGPS, muatDropdownEkskul, muatRiwayat } from './jurnal.js';
 import * as jadwalMod from './jadwal.js';
 import { initBinaPrestasiModule, muatProgramLomba, muatDaftarPrestasi } from './bina-prestasi.js';
+import { initPengajuanLombaModule, muatPengajuanLomba } from './pengajuan-lomba.js';
 
 const VIEW_META = {
   viewDashboard: ['Dashboard', 'Ringkasan operasional ekstrakurikuler & bina prestasi'],
@@ -9,7 +10,7 @@ const VIEW_META = {
   viewRiwayat: ['Riwayat & Rekap', 'Validasi sesi, rekap kehadiran pelatih & laporan kegiatan'],
   viewJadwal: ['Jadwal & Master Data', 'Kelola jadwal kegiatan, akun pembina & daftar peserta'],
   viewPendaftaran: ['Pendaftaran Santri', 'Persetujuan formulir angket minat & pendaftaran santri'],
-  viewBinaPrestasi: ['Lomba & Prestasi', 'Program perlombaan tahunan & arsip prestasi santri']
+  viewBinaPrestasi: ['Lomba & Prestasi', 'Info & pengajuan lomba, program tahunan & arsip prestasi santri']
 };
 
 const BULAN_NAMA_ID = [
@@ -117,6 +118,11 @@ function switchView(viewId) {
   // Muat ulang data sandi pelatih otomatis saat Admin membuka tab Jadwal & Master Data
   if (viewId === 'viewJadwal' && activeProfile?.role === 'admin') {
     jadwalMod.muatAkunPelatihAdmin?.();
+  }
+
+  // Muat ulang info & pengajuan lomba otomatis saat membuka tab Lomba & Prestasi
+  if (viewId === 'viewBinaPrestasi') {
+    muatPengajuanLomba();
   }
 
   $('sidebar').classList.remove('open');
@@ -487,6 +493,7 @@ async function masukKeAplikasi(user) {
         await muatDashboardKPI();
       }
     });
+    initPengajuanLombaModule({ profile, onDataChanged: muatDashboardKPI });
     initBinaPrestasiModule({ profile, onDataChanged: muatDashboardKPI });
     modulesInitialized = true;
   }
@@ -501,7 +508,8 @@ async function masukKeAplikasi(user) {
     jadwalMod.muatAkunPelatihAdmin?.(),
     jadwalMod.muatPendaftaran(),
     muatProgramLomba(),
-    muatDaftarPrestasi()
+    muatDaftarPrestasi(),
+    muatPengajuanLomba()
   ]);
 }
 
