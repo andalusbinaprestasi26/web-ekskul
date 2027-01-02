@@ -1,0 +1,1349 @@
+import { supabase, $, showToast, escapeHtml, getTodayISO, formatTanggalSingkatID } from './config.js';
+
+let ctx = { profile: null, onDataChanged: () => {} };
+let cachedInfoLomba = [];
+let cachedPengajuan = [];
+let cachedEkskulList = [];
+let cachedSiswaAll = [];
+let cachedAnggotaMap = new Map(); // ekskul_id -> Set(siswa_id)
+let draftPeserta = []; // [{ siswa_id, nama_siswa, kelas, cabang_tanding, peran }]
+let tampilkanInfoTutup = false;
+let uiMounted = false;
+
+const STATUS_META = {
+  diajukan:  { label: 'Diajukan',     cls: 'badge-menunggu' },
+  revisi:    { label: 'Perlu Revisi', cls: 'badge-ditolak' },
+  disetujui: { label: 'Disetujui',    cls: 'badge-disetujui' },
+  ditolak:   { label: 'Ditolak',      cls: 'badge-ditolak' },
+  selesai:   { label: 'Selesai',      cls: 'badge-disetujui' }
+};
+
+function isAdmin() {
+  return ctx.profile?.role === 'admin';
+}
+
+function formatRupiah(num) {
+  const n = Number(num || 0);
+  if (!n) return 'Gratis / Rp 0';
+  return 'Rp ' + n.toLocaleString('id-ID');
+}
+
+function badgeJenjangHtml(jenjang) {
+  const j = (jenjang || 'SMA').trim();
+  if (j === 'SMP') {
+    return '<span style="background:#e0f2fe; color:#075985; border:1px solid #bae6fd; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:700;">SMP</span>';
+  }
+  if (j === 'SMA') {
+    return '<span style="background:#dcfce7; color:#166534; border:1px solid #bbf7d0; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:700;">SMA</span>';
+  }
+  return '<span style="background:#f5f3ff; color:#5b21b6; border:1px solid #ddd6fe; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:700;">SMP &amp; SMA</span>';
+}
+
+function badgeDeadlineHtml(isoDate) {
+  if (!isoDate) return '';
+  const today = new Date(getTodayISO() + 'T00:00:00');
+  const target = new Date(isoDate + 'T00:00:00');
+  const diff = Math.round((target - today) / 86400000);
+
+  if (diff < 0) {
+    return '<span style="background:#f1f5f9; color:#64748b; border:1px solid #cbd5e1; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:700;">Lewat Deadline</span>';
+  }
+  if (diff === 0) {
+    return '<span style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:800;">⏰ Deadline Hari Ini!</span>';
+  }
+  if (diff <= 3) {
+    return `<span style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:800;">⏰ H-${diff} Deadline</span>`;
+  }
+  if (diff <= 7) {
+    return `<span style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:700;">⏳ H-${diff} Deadline</span>`;
+  }
+  return `<span style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:999px; padding:2px 9px; font-size:0.73rem; font-weight:700;">📅 H-${diff}</span>`;
+}
+
+function amanUrl(url) {
+  const u = (url || '').trim();
+  if (!u) return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  return 'https://' + u;
+}
+
+// ============================================================
+// 1. PASANG SUB-TAB & MODAL OTOMATIS KE #viewBinaPrestasi
+// ============================================================
+function pasangUIPengajuanLomba() {
+  if (uiMounted) return;
+  const viewBP = $('viewBinaPrestasi');
+  if (!viewBP) return;
+
+  const subTabs = viewBP.querySelector('.sub-tabs');
+  if (!subTabs) return;
+
+  // Tambah tombol sub-tab baru di urutan pertama
+  if (!subTabs.querySelector('[data-subtab="subPengajuanLomba"]')) {
+    const btnTab = document.createElement('button');
+    btnTab.type = 'button';
+    btnTab.className = 'sub-tab-btn';
+    btnTab.dataset.subtab = 'subPengajuanLomba';
+    btnTab.innerHTML = '🚀 Info &amp; Pengajuan Lomba <span id="badgeTabPengajuan" class="nav-badge hidden" style="margin-left:5px;">0</span>';
+    subTabs.prepend(btnTab);
+  }
+
+  // Tambah konten sub-tab
+  if (!$('subPengajuanLomba')) {
+    const wrap = document.createElement('div');
+    wrap.id = 'subPengajuanLomba';
+    wrap.className = 'subtab-content hidden';
+    wrap.innerHTML = `
+      <!-- BAGIAN A: PAPAN INFO LOMBA (ADMIN -> PELATIH) -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 style="color:#1e3a8a;">📢 Papan Info Lomba Terbuka</h2>
+            <p class="muted">Informasi perlombaan dari Admin Bina Prestasi. Pelatih dapat langsung klik <strong>Ajukan Delegasi</strong>.</p>
+          </div>
+          <div class="inline-actions" style="flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.82rem; font-weight:600; color:#475569; cursor:pointer;">
+              <input type="checkbox" id="chkTampilInfoTutup" style="width:auto;" />
+              Tampilkan yang ditutup
+            </label>
+            <button type="button" id="btnBukaModalInfoLomba" class="btn btn-primary btn-sm admin-only hidden">+ Posting Info Lomba</button>
+            <button type="button" id="btnMuatPengajuanLomba" class="btn btn-soft btn-sm">🔄 Muat Ulang</button>
+          </div>
+        </div>
+        <div id="gridInfoLomba" class="grid-2">
+          <p class="empty-state" style="grid-column:1/-1;">Memuat informasi lomba...</p>
+        </div>
+      </div>
+
+      <!-- BAGIAN B: DAFTAR USULAN & PENGAJUAN DELEGASI -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 style="color:#1e3a8a; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="judulDaftarPengajuan">📋 Pengajuan Lomba &amp; Delegasi Santri</span>
+              <span id="ringkasanPengajuanLomba" class="badge badge-disetujui">0 Pengajuan</span>
+            </h2>
+            <p id="subDaftarPengajuan" class="muted">Pelatih dapat mengajukan lomba mandiri beserta daftar santri delegasi untuk direview Admin.</p>
+          </div>
+          <div class="inline-actions">
+            <button type="button" id="btnAjukanLombaMandiri" class="btn btn-primary btn-sm">+ Ajukan Lomba &amp; Delegasi</button>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:14px;">
+          <div class="form-group mb-0">
+            <label for="filterStatusPengajuan">Status Pengajuan</label>
+            <select id="filterStatusPengajuan">
+              <option value="">Semua Status</option>
+              <option value="diajukan">Diajukan (Menunggu ACC)</option>
+              <option value="revisi">Perlu Revisi</option>
+              <option value="disetujui">Disetujui (ACC)</option>
+              <option value="selesai">Selesai</option>
+              <option value="ditolak">Ditolak</option>
+            </select>
+          </div>
+          <div class="form-group mb-0">
+            <label for="filterJenjangPengajuan">Jenjang</label>
+            <select id="filterJenjangPengajuan">
+              <option value="">Semua Jenjang</option>
+              <option value="SMP">SMP</option>
+              <option value="SMA">SMA</option>
+              <option value="SMP & SMA">SMP &amp; SMA</option>
+            </select>
+          </div>
+          <div class="form-group mb-0">
+            <label for="cariPengajuanLomba">Cari Lomba / Pelatih / Santri</label>
+            <input type="search" id="cariPengajuanLomba" placeholder="Ketik kata kunci..." autocomplete="off" />
+          </div>
+        </div>
+
+        <div id="listPengajuanLomba" class="stack-gap">
+          <p class="empty-state">Memuat data pengajuan lomba...</p>
+        </div>
+      </div>
+    `;
+    subTabs.insertAdjacentElement('afterend', wrap);
+  }
+
+  // Modal 1: Posting / Edit Info Lomba (Khusus Admin)
+  if (!$('modalInfoLomba')) {
+    const m1 = document.createElement('div');
+    m1.id = 'modalInfoLomba';
+    m1.className = 'hidden';
+    m1.style.cssText = 'position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;';
+    m1.innerHTML = `
+      <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+        <div class="card" style="width:100%; max-width:600px; margin:0; padding:24px;">
+          <div class="card-head" style="margin-bottom:14px;">
+            <div>
+              <h3 id="judulModalInfoLomba" style="margin:0; color:#1e3a8a;">📢 Posting Info Lomba Baru</h3>
+              <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">Info lomba langsung tampil di portal seluruh pelatih.</p>
+            </div>
+            <button type="button" id="btnTutupModalInfoLomba" class="icon-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <form id="formInfoLomba">
+            <input type="hidden" id="infoLombaId" />
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="ilNama">Nama Perlombaan / Event *</label>
+                <input type="text" id="ilNama" placeholder="Contoh: OSN 2027 / UHAMKA Cup" required />
+              </div>
+              <div class="form-group">
+                <label for="ilPenyelenggara">Penyelenggara *</label>
+                <input type="text" id="ilPenyelenggara" placeholder="Contoh: Kemendikdasmen / UHAMKA" required />
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="form-group">
+                <label for="ilJenjang">Jenjang *</label>
+                <select id="ilJenjang" required>
+                  <option value="SMP & SMA">SMP &amp; SMA</option>
+                  <option value="SMP">SMP</option>
+                  <option value="SMA">SMA</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="ilTingkat">Tingkat</label>
+                <select id="ilTingkat">
+                  <option value="Kabupaten/Kota">Kabupaten/Kota</option>
+                  <option value="Provinsi">Provinsi</option>
+                  <option value="Nasional">Nasional</option>
+                  <option value="Internasional">Internasional</option>
+                  <option value="Internal/Umum">Internal/Umum</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="ilMode">Pelaksanaan</label>
+                <select id="ilMode">
+                  <option value="Offline">Offline</option>
+                  <option value="Online">Online</option>
+                  <option value="Hybrid">Hybrid</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="ilBidang">Bidang / Cabang</label>
+                <input type="text" id="ilBidang" placeholder="Contoh: Olahraga / Sains / Bahasa / PAI" />
+              </div>
+              <div class="form-group">
+                <label for="ilLokasi">Lokasi / Venue</label>
+                <input type="text" id="ilLokasi" placeholder="Contoh: GOR Pakansari / Zoom Online" />
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="form-group">
+                <label for="ilDeadline">Batas Pendaftaran</label>
+                <input type="date" id="ilDeadline" />
+              </div>
+              <div class="form-group">
+                <label for="ilTanggal">Tanggal Lomba</label>
+                <input type="date" id="ilTanggal" />
+              </div>
+              <div class="form-group">
+                <label for="ilBiaya">Biaya Pendaftaran (Rp)</label>
+                <input type="number" id="ilBiaya" min="0" step="5000" value="0" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="ilLink">Link Juknis / Brosur / Pendaftaran (Opsional)</label>
+              <input type="text" id="ilLink" placeholder="https://drive.google.com/... atau link Instagram/web" />
+            </div>
+
+            <div class="form-group">
+              <label for="ilDeskripsi">Keterangan / Persyaratan Singkat</label>
+              <textarea id="ilDeskripsi" rows="2" placeholder="Contoh: Kuota maksimal 1 tim SMP & 1 tim SMA, wajib bawa kartu pelajar"></textarea>
+            </div>
+
+            <div class="inline-actions" style="justify-content:flex-end;">
+              <button type="button" id="btnBatalInfoLomba" class="btn btn-ghost">Batal</button>
+              <button type="submit" id="btnSimpanInfoLomba" class="btn btn-primary">Simpan &amp; Publikasikan</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(m1);
+  }
+
+  // Modal 2: Pengajuan Lomba & Delegasi Santri (Pelatih & Admin)
+  if (!$('modalPengajuanLomba')) {
+    const m2 = document.createElement('div');
+    m2.id = 'modalPengajuanLomba';
+    m2.className = 'hidden';
+    m2.style.cssText = 'position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.55); padding:16px; overflow:auto;';
+    m2.innerHTML = `
+      <div style="min-height:100%; display:flex; align-items:center; justify-content:center;">
+        <div class="card" style="width:100%; max-width:760px; margin:0; padding:24px;">
+          <div class="card-head" style="margin-bottom:14px;">
+            <div>
+              <h3 id="judulModalPengajuan" style="margin:0; color:#1e3a8a;">🚀 Ajukan Lomba &amp; Delegasi Santri</h3>
+              <p id="subModalPengajuan" class="muted" style="margin:4px 0 0; font-size:0.86rem;">Lengkapi detail lomba dan pilih santri yang diajukan untuk direview Admin.</p>
+            </div>
+            <button type="button" id="btnTutupModalPengajuan" class="icon-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <form id="formPengajuanLomba">
+            <input type="hidden" id="plEditId" />
+            <input type="hidden" id="plInfoLombaId" />
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="plNama">Nama Perlombaan / Event *</label>
+                <input type="text" id="plNama" placeholder="Contoh: Kejuaraan Futsal Pelajar Bogor" required />
+              </div>
+              <div class="form-group">
+                <label for="plPenyelenggara">Penyelenggara *</label>
+                <input type="text" id="plPenyelenggara" placeholder="Contoh: Dispora / UHAMKA / Kemendikdasmen" required />
+              </div>
+            </div>
+
+            <div class="grid-3">
+              <div class="form-group">
+                <label for="plJenjang">Jenjang *</label>
+                <select id="plJenjang" required>
+                  <option value="SMP">SMP</option>
+                  <option value="SMA">SMA</option>
+                  <option value="SMP & SMA">SMP &amp; SMA</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="plEkskul">Cabang Ekskul</label>
+                <select id="plEkskul">
+                  <option value="">-- Umum / Lintas Ekskul --</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="plTingkat">Tingkat</label>
+                <select id="plTingkat">
+                  <option value="Kabupaten/Kota">Kabupaten/Kota</option>
+                  <option value="Provinsi">Provinsi</option>
+                  <option value="Nasional">Nasional</option>
+                  <option value="Internasional">Internasional</option>
+                  <option value="Internal/Umum">Internal/Umum</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-4">
+              <div class="form-group">
+                <label for="plMode">Pelaksanaan</label>
+                <select id="plMode">
+                  <option value="Offline">Offline</option>
+                  <option value="Online">Online</option>
+                  <option value="Hybrid">Hybrid</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="plDeadline">Batas Daftar</label>
+                <input type="date" id="plDeadline" />
+              </div>
+              <div class="form-group">
+                <label for="plTanggal">Tanggal Lomba</label>
+                <input type="date" id="plTanggal" />
+              </div>
+              <div class="form-group">
+                <label for="plBiaya">Estimasi Biaya (Rp)</label>
+                <input type="number" id="plBiaya" min="0" step="5000" value="0" />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="plLokasi">Lokasi / Venue</label>
+                <input type="text" id="plLokasi" placeholder="Contoh: GOR Pakansari / Online" />
+              </div>
+              <div class="form-group">
+                <label for="plLink">Link Juknis / Brosur (Opsional)</label>
+                <input type="text" id="plLink" placeholder="https://..." />
+              </div>
+            </div>
+
+            <!-- PANEL PILIH DELEGASI SANTRI -->
+            <div class="card" style="background:#f8fbff; border:1px solid #bfdbfe; padding:14px; margin-bottom:14px;">
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                <div>
+                  <strong style="color:#1e3a8a;">👥 Daftar Santri Delegasi</strong>
+                  <span id="plBadgeJmlDelegasi" class="badge badge-disetujui" style="margin-left:6px;">0 Santri</span>
+                </div>
+                <select id="plSumberSiswa" style="width:auto; font-size:0.82rem; padding:5px 10px;">
+                  <option value="semua">Semua Santri Aktif</option>
+                  <option value="ekskul">Hanya Peserta Ekskul Terpilih</option>
+                </select>
+              </div>
+
+              <div style="display:grid; grid-template-columns:1fr 130px; gap:8px; margin-bottom:8px;">
+                <input type="search" id="plCariSiswa" placeholder="Cari nama santri / NIS..." autocomplete="off" />
+                <select id="plFilterKelasSiswa">
+                  <option value="">Semua Kelas</option>
+                </select>
+              </div>
+
+              <div style="display:grid; grid-template-columns:1.5fr 1fr 110px auto; gap:8px; margin-bottom:10px; align-items:center;">
+                <select id="plPilihSiswa">
+                  <option value="">-- Pilih Santri --</option>
+                </select>
+                <input type="text" id="plCabangTanding" placeholder="Nomor/Cabang tanding (opsional)" />
+                <select id="plPeranSiswa">
+                  <option value="Inti">Inti</option>
+                  <option value="Cadangan">Cadangan</option>
+                </select>
+                <button type="button" id="btnTambahDelegasi" class="btn btn-primary btn-sm">+ Tambah</button>
+              </div>
+
+              <div class="table-wrap" style="max-height:210px; overflow:auto;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:36px;">No</th>
+                      <th>Nama Santri</th>
+                      <th>Kelas</th>
+                      <th>Cabang / Bidang</th>
+                      <th>Peran</th>
+                      <th style="width:46px;"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="plTabelDelegasiBody">
+                    <tr><td colspan="6" class="empty-state">Belum ada santri delegasi dipilih.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="plCatatanPelatih">Catatan Pelatih / Kebutuhan Pendukung (Opsional)</label>
+              <textarea id="plCatatanPelatih" rows="2" placeholder="Contoh: Mohon dukungan transportasi & izin dispensasi hari Jumat"></textarea>
+            </div>
+
+            <div class="inline-actions" style="justify-content:flex-end;">
+              <button type="button" id="btnBatalPengajuan" class="btn btn-ghost">Batal</button>
+              <button type="submit" id="btnSimpanPengajuan" class="btn btn-primary">🚀 Kirim Pengajuan</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(m2);
+  }
+
+  uiMounted = true;
+}
+
+// ============================================================
+// 2. DATA MASTER UNTUK FORM DELEGASI (EKSKUL, SANTRI, ANGGOTA)
+// ============================================================
+async function muatMasterPengajuan() {
+  const admin = isAdmin();
+  const [{ data: siswaData }, { data: anggotaData }] = await Promise.all([
+    supabase.from('siswa').select('id, nis, nama_siswa, kelas').eq('aktif', true).order('nama_siswa'),
+    supabase.from('anggota_ekskul').select('ekskul_id, siswa_id').eq('aktif', true)
+  ]);
+
+  cachedSiswaAll = siswaData || [];
+  cachedAnggotaMap = new Map();
+  for (const row of anggotaData || []) {
+    const eid = Number(row.ekskul_id);
+    if (!cachedAnggotaMap.has(eid)) cachedAnggotaMap.set(eid, new Set());
+    cachedAnggotaMap.get(eid).add(Number(row.siswa_id));
+  }
+
+  if (admin) {
+    const { data: eks } = await supabase.from('ekskul').select('id, nama_ekskul, jenjang').eq('aktif', true).order('nama_ekskul');
+    cachedEkskulList = eks || [];
+  } else {
+    const { data: ep } = await supabase
+      .from('ekskul_pelatih')
+      .select('ekskul:ekskul_id (id, nama_ekskul, jenjang, aktif)')
+      .eq('pelatih_id', ctx.profile.id);
+    cachedEkskulList = (ep || [])
+      .map((x) => x.ekskul)
+      .filter((e) => e && e.aktif !== false)
+      .sort((a, b) => (a.nama_ekskul || '').localeCompare(b.nama_ekskul || '', 'id'));
+  }
+}
+
+function isiDropdownKelasDelegasi() {
+  const sel = $('plFilterKelasSiswa');
+  if (!sel) return;
+  const prev = sel.value;
+  const setK = new Set();
+  for (const s of cachedSiswaAll) {
+    const k = (s.kelas || '').trim();
+    if (k) setK.add(k);
+  }
+  const sorted = Array.from(setK).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+  sel.innerHTML = '<option value="">Semua Kelas</option>' +
+    sorted.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join('');
+  if (prev && setK.has(prev)) sel.value = prev;
+}
+
+function renderDropdownSiswaDelegasi() {
+  const sel = $('plPilihSiswa');
+  if (!sel) return;
+
+  const sumber = $('plSumberSiswa')?.value || 'semua';
+  const ekskulId = Number($('plEkskul')?.value || 0);
+  const kelasFilter = ($('plFilterKelasSiswa')?.value || '').trim();
+  const q = ($('plCariSiswa')?.value || '').trim().toLowerCase();
+  const sudahDipilih = new Set(draftPeserta.map((d) => Number(d.siswa_id)).filter(Boolean));
+
+  let list = cachedSiswaAll.filter((s) => !sudahDipilih.has(Number(s.id)));
+
+  if (sumber === 'ekskul' && ekskulId) {
+    const memberSet = cachedAnggotaMap.get(ekskulId) || new Set();
+    list = list.filter((s) => memberSet.has(Number(s.id)));
+  }
+
+  if (kelasFilter) {
+    list = list.filter((s) => (s.kelas || '').trim() === kelasFilter);
+  }
+
+  if (q) {
+    list = list.filter((s) =>
+      (s.nama_siswa || '').toLowerCase().includes(q) ||
+      (s.kelas || '').toLowerCase().includes(q) ||
+      (s.nis || '').toLowerCase().includes(q)
+    );
+  }
+
+  if (list.length === 0) {
+    sel.innerHTML = '<option value="">-- Tidak ada santri cocok --</option>';
+    return;
+  }
+
+  sel.innerHTML = `<option value="">-- Pilih Santri (${list.length}) --</option>` +
+    list.map((s) => `<option value="${s.id}">${escapeHtml(s.nama_siswa)} - ${escapeHtml(s.kelas || '-')}</option>`).join('');
+
+  if ((q || kelasFilter) && list.length === 1) {
+    sel.value = String(list[0].id);
+  }
+}
+
+function cekBentrokSantri(siswaId, tanggalISO, ignorePengajuanId) {
+  if (!siswaId || !tanggalISO) return null;
+  for (const p of cachedPengajuan) {
+    if (ignorePengajuanId && Number(p.id) === Number(ignorePengajuanId)) continue;
+    if (p.status === 'ditolak') continue;
+    if (!p.tanggal_pelaksanaan || p.tanggal_pelaksanaan !== tanggalISO) continue;
+    const peserta = p.peserta || [];
+    if (peserta.some((x) => Number(x.siswa_id) === Number(siswaId))) {
+      return p.nama_lomba;
+    }
+  }
+  return null;
+}
+
+function renderTabelDraftDelegasi() {
+  const tbody = $('plTabelDelegasiBody');
+  const badge = $('plBadgeJmlDelegasi');
+  if (!tbody) return;
+
+  if (badge) badge.textContent = `${draftPeserta.length} Santri`;
+
+  if (draftPeserta.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Belum ada santri delegasi dipilih.</td></tr>';
+    return;
+  }
+
+  const tgl = $('plTanggal')?.value || '';
+  const editId = Number($('plEditId')?.value || 0);
+
+  tbody.innerHTML = draftPeserta.map((d, idx) => {
+    const bentrok = cekBentrokSantri(d.siswa_id, tgl, editId);
+    const warnHtml = bentrok
+      ? `<div style="font-size:0.74rem; color:#b45309; margin-top:2px;">⚠️ Tanggal sama dengan "${escapeHtml(bentrok)}"</div>`
+      : '';
+    return `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><strong>${escapeHtml(d.nama_siswa)}</strong>${warnHtml}</td>
+        <td style="white-space:nowrap;">${escapeHtml(d.kelas || '-')}</td>
+        <td>${escapeHtml(d.cabang_tanding || '-')}</td>
+        <td><span class="badge ${d.peran === 'Inti' ? 'badge-disetujui' : 'badge-menunggu'}">${escapeHtml(d.peran)}</span></td>
+        <td>
+          <button type="button" class="btn btn-danger btn-sm btn-hapus-draft-delegasi" data-idx="${idx}" title="Hapus">✕</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// ============================================================
+// 3. MUAT & RENDER PAPAN INFO LOMBA + PENGAJUAN
+// ============================================================
+export async function muatPengajuanLomba() {
+  pasangUIPengajuanLomba();
+
+  const admin = isAdmin();
+  $('btnBukaModalInfoLomba')?.classList.toggle('hidden', !admin);
+  if ($('judulDaftarPengajuan')) {
+    $('judulDaftarPengajuan').textContent = admin
+      ? '📋 Daftar Pengajuan Lomba Masuk (Semua Pelatih)'
+      : '📋 Daftar Pengajuan Lomba Saya';
+  }
+
+  const [{ data: infoData, error: errInfo }, { data: pengajuanData, error: errPeng }] = await Promise.all([
+    supabase
+      .from('info_lomba')
+      .select('*')
+      .order('status', { ascending: true })
+      .order('tanggal_deadline', { ascending: true, nullsFirst: false })
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('pengajuan_lomba')
+      .select(`
+        *,
+        pelatih:pelatih_id (id, nama_lengkap),
+        ekskul:ekskul_id (id, nama_ekskul),
+        peserta:pengajuan_lomba_peserta (id, siswa_id, nama_siswa, kelas, cabang_tanding, peran)
+      `)
+      .order('created_at', { ascending: false })
+  ]);
+
+  if (errInfo) {
+    if ($('gridInfoLomba')) {
+      $('gridInfoLomba').innerHTML = `<p class="empty-state" style="grid-column:1/-1;">Tabel info_lomba belum siap (${escapeHtml(errInfo.message)}). Jalankan SQL Tahap 1 di Supabase.</p>`;
+    }
+    return;
+  }
+
+  cachedInfoLomba = infoData || [];
+  cachedPengajuan = errPeng ? [] : (pengajuanData || []);
+
+  // Update badge di sub-tab
+  const badgeTab = $('badgeTabPengajuan');
+  if (badgeTab) {
+    const hitung = admin
+      ? cachedPengajuan.filter((p) => p.status === 'diajukan').length
+      : cachedInfoLomba.filter((i) => i.status === 'dibuka').length;
+    if (hitung > 0) {
+      badgeTab.textContent = String(hitung);
+      badgeTab.classList.remove('hidden');
+    } else {
+      badgeTab.classList.add('hidden');
+    }
+  }
+
+  renderInfoLomba();
+  renderPengajuanLomba();
+}
+
+function renderInfoLomba() {
+  const wrap = $('gridInfoLomba');
+  if (!wrap) return;
+
+  const list = tampilkanInfoTutup
+    ? cachedInfoLomba
+    : cachedInfoLomba.filter((i) => i.status === 'dibuka');
+
+  if (list.length === 0) {
+    wrap.innerHTML = `<p class="empty-state" style="grid-column:1/-1;">${isAdmin() ? 'Belum ada info lomba diposting. Klik "+ Posting Info Lomba" untuk membagikan ke semua pelatih.' : 'Belum ada informasi lomba terbuka dari Admin saat ini. Anda tetap bisa mengajukan lomba mandiri di bawah.'}</p>`;
+    return;
+  }
+
+  const admin = isAdmin();
+  wrap.innerHTML = list.map((item) => {
+    const linkSafe = amanUrl(item.link_juknis);
+    const isOpen = item.status === 'dibuka';
+    const borderTop = isOpen ? '#2563eb' : '#94a3b8';
+
+    return `
+      <div class="card mb-0" style="padding:16px; border-top:4px solid ${borderTop}; background:${isOpen ? '#ffffff' : '#f8fafc'};">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+          <div>
+            <div style="font-weight:800; font-size:0.98rem; color:#1e3a8a;">${escapeHtml(item.nama_lomba)}</div>
+            <div class="muted" style="font-size:0.82rem;">${escapeHtml(item.penyelenggara)}${item.kategori_bidang ? ` • ${escapeHtml(item.kategori_bidang)}` : ''}</div>
+          </div>
+          <span class="badge ${isOpen ? 'badge-disetujui' : 'badge-ditolak'}">${isOpen ? 'Dibuka' : 'Ditutup'}</span>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+          ${badgeJenjangHtml(item.jenjang)}
+          <span class="chip">${escapeHtml(item.tingkat || 'Kabupaten/Kota')}</span>
+          <span class="chip">${escapeHtml(item.mode_pelaksanaan || 'Offline')}</span>
+          ${badgeDeadlineHtml(item.tanggal_deadline)}
+        </div>
+
+        <div style="font-size:0.84rem; color:#334155; display:flex; flex-direction:column; gap:3px; margin-bottom:10px;">
+          ${item.tanggal_deadline ? `<div><strong>Batas Daftar:</strong> ${escapeHtml(formatTanggalSingkatID(item.tanggal_deadline))}</div>` : ''}
+          ${item.tanggal_pelaksanaan ? `<div><strong>Tanggal Lomba:</strong> ${escapeHtml(formatTanggalSingkatID(item.tanggal_pelaksanaan))}</div>` : ''}
+          ${item.lokasi ? `<div><strong>Lokasi:</strong> ${escapeHtml(item.lokasi)}</div>` : ''}
+          <div><strong>Biaya:</strong> ${escapeHtml(formatRupiah(item.biaya_pendaftaran))}</div>
+          ${item.deskripsi ? `<div class="muted" style="margin-top:3px;">${escapeHtml(item.deskripsi)}</div>` : ''}
+        </div>
+
+        <div class="jurnal-footer" style="margin-top:8px; padding-top:10px;">
+          <div class="inline-actions">
+            ${linkSafe ? `<a href="${escapeHtml(linkSafe)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">📄 Juknis ↗</a>` : ''}
+            ${isOpen ? `<button type="button" class="btn btn-primary btn-sm btn-ajukan-dari-info" data-id="${item.id}">🚀 Ajukan Delegasi</button>` : ''}
+          </div>
+          ${admin ? `
+            <div class="inline-actions">
+              <button type="button" class="btn btn-soft btn-sm btn-edit-info-lomba" data-id="${item.id}">✏️</button>
+              <button type="button" class="btn btn-soft btn-sm btn-toggle-info-lomba" data-id="${item.id}" title="${isOpen ? 'Tutup Info' : 'Buka Kembali'}">${isOpen ? '🔒' : '🔓'}</button>
+              <button type="button" class="btn btn-danger btn-sm btn-hapus-info-lomba" data-id="${item.id}">🗑️</button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderPengajuanLomba() {
+  const wrap = $('listPengajuanLomba');
+  const badgeRing = $('ringkasanPengajuanLomba');
+  if (!wrap) return;
+
+  const stFilter = $('filterStatusPengajuan')?.value || '';
+  const jFilter = $('filterJenjangPengajuan')?.value || '';
+  const q = ($('cariPengajuanLomba')?.value || '').trim().toLowerCase();
+
+  const filtered = cachedPengajuan.filter((p) => {
+    if (stFilter && p.status !== stFilter) return false;
+    if (jFilter && p.jenjang !== jFilter) return false;
+    if (q) {
+      const pesertaNames = (p.peserta || []).map((x) => `${x.nama_siswa} ${x.kelas} ${x.cabang_tanding || ''}`).join(' ');
+      const hay = [
+        p.nama_lomba, p.penyelenggara, p.lokasi, p.jenjang,
+        p.pelatih?.nama_lengkap, p.ekskul?.nama_ekskul, pesertaNames
+      ].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (badgeRing) {
+    badgeRing.textContent = `${filtered.length} Pengajuan`;
+  }
+
+  if (filtered.length === 0) {
+    wrap.innerHTML = '<p class="empty-state">Belum ada pengajuan lomba yang cocok dengan filter ini.</p>';
+    return;
+  }
+
+  const admin = isAdmin();
+  wrap.innerHTML = filtered.map((p) => {
+    const meta = STATUS_META[p.status] || { label: p.status, cls: 'badge-menunggu' };
+    const linkSafe = amanUrl(p.link_juknis);
+    const peserta = p.peserta || [];
+    const bisaEditPelatih = !admin && p.pelatih_id === ctx.profile?.id && (p.status === 'diajukan' || p.status === 'revisi');
+    const bisaBridge = admin && (p.status === 'disetujui' || p.status === 'selesai');
+
+    const pesertaHtml = peserta.length > 0
+      ? `
+        <div class="table-wrap" style="margin-top:10px;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px;">No</th>
+                <th>Nama Santri Delegasi</th>
+                <th>Kelas</th>
+                <th>Cabang / Bidang</th>
+                <th>Peran</th>
+                ${bisaBridge ? '<th style="width:130px;">Catat Prestasi</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${peserta.map((s, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td><strong>${escapeHtml(s.nama_siswa)}</strong></td>
+                  <td style="white-space:nowrap;">${escapeHtml(s.kelas || '-')}</td>
+                  <td>${escapeHtml(s.cabang_tanding || '-')}</td>
+                  <td><span class="badge ${s.peran === 'Inti' ? 'badge-disetujui' : 'badge-menunggu'}">${escapeHtml(s.peran || 'Inti')}</span></td>
+                  ${bisaBridge ? `
+                    <td>
+                      <button type="button" class="btn btn-soft btn-sm btn-catat-prestasi-santri"
+                        data-pengajuan-id="${p.id}"
+                        data-nama-santri="${escapeHtml(s.nama_siswa)}"
+                        data-kelas-santri="${escapeHtml(s.kelas || '')}">🏅 Catat 03.08</button>
+                    </td>
+                  ` : ''}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+      : '<div class="muted" style="font-size:0.84rem; margin-top:8px;">Belum ada santri delegasi dilampirkan.</div>';
+
+    return `
+      <div class="card mb-0" style="padding:18px; border-left:4px solid ${p.status === 'disetujui' || p.status === 'selesai' ? '#10b981' : (p.status === 'revisi' || p.status === 'ditolak' ? '#ef4444' : '#f59e0b')};">
+        <div class="jurnal-top">
+          <div>
+            <div class="jurnal-title">${escapeHtml(p.nama_lomba)}</div>
+            <div class="muted" style="font-size:0.84rem;">
+              ${escapeHtml(p.penyelenggara)} &bull;
+              Diajukan oleh <strong>${escapeHtml(p.pelatih?.nama_lengkap || '-')}</strong>
+              ${p.ekskul?.nama_ekskul ? ` (${escapeHtml(p.ekskul.nama_ekskul)})` : ''}
+            </div>
+          </div>
+          <span class="badge ${meta.cls}">${escapeHtml(meta.label)}</span>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
+          ${badgeJenjangHtml(p.jenjang)}
+          <span class="chip">${escapeHtml(p.tingkat || 'Kabupaten/Kota')}</span>
+          <span class="chip">${escapeHtml(p.mode_pelaksanaan || 'Offline')}</span>
+          ${p.tanggal_pelaksanaan ? `<span class="chip">📅 Lomba: ${escapeHtml(formatTanggalSingkatID(p.tanggal_pelaksanaan))}</span>` : ''}
+          ${p.lokasi ? `<span class="chip">📍 ${escapeHtml(p.lokasi)}</span>` : ''}
+          <span class="chip">💰 ${escapeHtml(formatRupiah(p.estimasi_biaya))}</span>
+          ${p.status === 'diajukan' || p.status === 'revisi' ? badgeDeadlineHtml(p.tanggal_deadline) : ''}
+        </div>
+
+        ${p.catatan_pelatih ? `<p class="muted" style="margin-top:8px; font-size:0.86rem;"><strong>Catatan Pelatih:</strong> ${escapeHtml(p.catatan_pelatih)}</p>` : ''}
+
+        ${p.catatan_admin ? `
+          <div style="margin-top:10px; background:#fffbeb; border:1px solid #fde68a; border-radius:9px; padding:8px 12px; font-size:0.85rem; color:#92400e;">
+            <strong>💬 Catatan Admin:</strong> ${escapeHtml(p.catatan_admin)}
+          </div>
+        ` : ''}
+
+        ${pesertaHtml}
+
+        <div class="jurnal-footer">
+          <div class="inline-actions">
+            ${linkSafe ? `<a href="${escapeHtml(linkSafe)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">📄 Juknis ↗</a>` : ''}
+            <button type="button" class="btn btn-soft btn-sm btn-salin-wa-lomba" data-id="${p.id}">📋 Salin WA</button>
+          </div>
+          <div class="inline-actions">
+            ${bisaEditPelatih ? `
+              <button type="button" class="btn btn-primary btn-sm btn-edit-pengajuan" data-id="${p.id}">✏️ ${p.status === 'revisi' ? 'Perbaiki & Kirim Ulang' : 'Edit'}</button>
+              <button type="button" class="btn btn-danger btn-sm btn-hapus-pengajuan" data-id="${p.id}">Batalkan</button>
+            ` : ''}
+
+            ${admin && (p.status === 'diajukan' || p.status === 'revisi') ? `
+              <button type="button" class="btn btn-success btn-sm btn-review-pengajuan" data-id="${p.id}" data-aksi="disetujui">✓ ACC / Setujui</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-review-pengajuan" data-id="${p.id}" data-aksi="revisi">↩️ Minta Revisi</button>
+              <button type="button" class="btn btn-danger btn-sm btn-review-pengajuan" data-id="${p.id}" data-aksi="ditolak">✕ Tolak</button>
+              <button type="button" class="btn btn-soft btn-sm btn-edit-pengajuan" data-id="${p.id}">✏️</button>
+            ` : ''}
+
+            ${bisaBridge ? `
+              <button type="button" class="btn btn-soft btn-sm btn-ke-program-lomba" data-id="${p.id}">➡️ Isi Program Lomba (03.07)</button>
+              ${p.status === 'disetujui' ? `<button type="button" class="btn btn-primary btn-sm btn-review-pengajuan" data-id="${p.id}" data-aksi="selesai">🏁 Tandai Selesai</button>` : ''}
+            ` : ''}
+
+            ${admin ? `<button type="button" class="btn btn-danger btn-sm btn-hapus-pengajuan" data-id="${p.id}" title="Hapus permanen">🗑️</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ============================================================
+// 4. MODAL HELPERS (INFO LOMBA & PENGAJUAN DELEGASI)
+// ============================================================
+function bukaModalInfoLomba(item = null) {
+  pasangUIPengajuanLomba();
+  $('formInfoLomba')?.reset();
+  $('infoLombaId').value = item ? item.id : '';
+  $('judulModalInfoLomba').textContent = item ? '✏️ Edit Info Lomba' : '📢 Posting Info Lomba Baru';
+
+  if (item) {
+    $('ilNama').value = item.nama_lomba || '';
+    $('ilPenyelenggara').value = item.penyelenggara || '';
+    $('ilJenjang').value = item.jenjang || 'SMP & SMA';
+    $('ilTingkat').value = item.tingkat || 'Kabupaten/Kota';
+    $('ilMode').value = item.mode_pelaksanaan || 'Offline';
+    $('ilBidang').value = item.kategori_bidang || '';
+    $('ilLokasi').value = item.lokasi || '';
+    $('ilDeadline').value = item.tanggal_deadline || '';
+    $('ilTanggal').value = item.tanggal_pelaksanaan || '';
+    $('ilBiaya').value = item.biaya_pendaftaran || 0;
+    $('ilLink').value = item.link_juknis || '';
+    $('ilDeskripsi').value = item.deskripsi || '';
+  }
+
+  $('modalInfoLomba').classList.remove('hidden');
+  setTimeout(() => $('ilNama')?.focus(), 50);
+}
+
+async function bukaModalPengajuan({ infoItem = null, editItem = null } = {}) {
+  pasangUIPengajuanLomba();
+  await muatMasterPengajuan();
+
+  $('formPengajuanLomba')?.reset();
+  $('plEditId').value = editItem ? editItem.id : '';
+  $('plInfoLombaId').value = editItem ? (editItem.info_lomba_id || '') : (infoItem ? infoItem.id : '');
+
+  const selEkskul = $('plEkskul');
+  if (selEkskul) {
+    selEkskul.innerHTML = '<option value="">-- Umum / Lintas Ekskul --</option>' +
+      cachedEkskulList.map((e) => `<option value="${e.id}">${escapeHtml(e.nama_ekskul)}</option>`).join('');
+  }
+
+  if (editItem) {
+    $('judulModalPengajuan').textContent = '✏️ Edit Pengajuan Lomba & Delegasi';
+    $('btnSimpanPengajuan').textContent = editItem.status === 'revisi' ? '🚀 Kirim Ulang Perbaikan' : '💾 Simpan Perubahan';
+    $('plNama').value = editItem.nama_lomba || '';
+    $('plPenyelenggara').value = editItem.penyelenggara || '';
+    $('plJenjang').value = editItem.jenjang || 'SMA';
+    $('plEkskul').value = editItem.ekskul_id ? String(editItem.ekskul_id) : '';
+    $('plTingkat').value = editItem.tingkat || 'Kabupaten/Kota';
+    $('plMode').value = editItem.mode_pelaksanaan || 'Offline';
+    $('plDeadline').value = editItem.tanggal_deadline || '';
+    $('plTanggal').value = editItem.tanggal_pelaksanaan || '';
+    $('plBiaya').value = editItem.estimasi_biaya || 0;
+    $('plLokasi').value = editItem.lokasi || '';
+    $('plLink').value = editItem.link_juknis || '';
+    $('plCatatanPelatih').value = editItem.catatan_pelatih || '';
+    draftPeserta = (editItem.peserta || []).map((x) => ({
+      siswa_id: x.siswa_id || null,
+      nama_siswa: x.nama_siswa || '',
+      kelas: x.kelas || '',
+      cabang_tanding: x.cabang_tanding || '',
+      peran: x.peran || 'Inti'
+    }));
+  } else if (infoItem) {
+    $('judulModalPengajuan').textContent = '🚀 Ajukan Delegasi dari Info Lomba';
+    $('btnSimpanPengajuan').textContent = '🚀 Kirim Pengajuan';
+    $('plNama').value = infoItem.nama_lomba || '';
+    $('plPenyelenggara').value = infoItem.penyelenggara || '';
+    $('plJenjang').value = infoItem.jenjang || 'SMP & SMA';
+    $('plTingkat').value = infoItem.tingkat || 'Kabupaten/Kota';
+    $('plMode').value = infoItem.mode_pelaksanaan || 'Offline';
+    $('plDeadline').value = infoItem.tanggal_deadline || '';
+    $('plTanggal').value = infoItem.tanggal_pelaksanaan || '';
+    $('plBiaya').value = infoItem.biaya_pendaftaran || 0;
+    $('plLokasi').value = infoItem.lokasi || '';
+    $('plLink').value = infoItem.link_juknis || '';
+    if (cachedEkskulList.length === 1) {
+      $('plEkskul').value = String(cachedEkskulList[0].id);
+    }
+    draftPeserta = [];
+  } else {
+    $('judulModalPengajuan').textContent = '🚀 Ajukan Lomba Mandiri & Delegasi Santri';
+    $('btnSimpanPengajuan').textContent = '🚀 Kirim Pengajuan';
+    if (cachedEkskulList.length === 1) {
+      $('plEkskul').value = String(cachedEkskulList[0].id);
+      if (cachedEkskulList[0].jenjang === 'SMP' || cachedEkskulList[0].jenjang === 'SMA') {
+        $('plJenjang').value = cachedEkskulList[0].jenjang;
+      }
+    }
+    draftPeserta = [];
+  }
+
+  $('plSumberSiswa').value = $('plEkskul').value ? 'ekskul' : 'semua';
+  isiDropdownKelasDelegasi();
+  renderDropdownSiswaDelegasi();
+  renderTabelDraftDelegasi();
+
+  $('modalPengajuanLomba').classList.remove('hidden');
+  setTimeout(() => $('plNama')?.focus(), 50);
+}
+
+// ============================================================
+// 5. SAMBUNGAN OTOMATIS KE FORM 03.07 & 03.08
+// ============================================================
+function aktifkanSubTabBinaPrestasi(targetId) {
+  const viewBP = $('viewBinaPrestasi');
+  if (!viewBP) return;
+  viewBP.querySelectorAll('.sub-tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.subtab === targetId);
+  });
+  viewBP.querySelectorAll('.subtab-content').forEach((c) => {
+    const show = c.id === targetId;
+    c.classList.toggle('active', show);
+    c.classList.toggle('hidden', !show);
+  });
+}
+
+function isiFormProgramLomba0307(p) {
+  aktifkanSubTabBinaPrestasi('subProgramLomba');
+
+  if ($('lombaNama')) {
+    const labelJenjang = p.jenjang ? ` (${p.jenjang})` : '';
+    $('lombaNama').value = p.nama_lomba.includes(p.jenjang) ? p.nama_lomba : `${p.nama_lomba}${labelJenjang}`;
+  }
+  if ($('lombaPenyelenggara')) {
+    $('lombaPenyelenggara').value = p.penyelenggara || '';
+  }
+
+  const picker = $('lombaBulanPicker');
+  if (picker && p.tanggal_pelaksanaan && /^\d{4}-\d{2}-\d{2}$/.test(p.tanggal_pelaksanaan)) {
+    const bulanNum = String(Number(p.tanggal_pelaksanaan.split('-')[1]));
+    picker.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.checked = String(cb.value) === bulanNum;
+    });
+  }
+
+  $('formTambahLomba')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showToast('Form Program Lomba (03.07) terisi otomatis — cek bulan lalu klik Simpan!');
+}
+
+function isiFormDaftarPrestasi0308(p, namaSantri, kelasSantri) {
+  aktifkanSubTabBinaPrestasi('subDaftarPrestasi');
+
+  if ($('prestasiEvent')) $('prestasiEvent').value = p.nama_lomba || '';
+  if ($('prestasiPenyelenggara')) $('prestasiPenyelenggara').value = p.penyelenggara || '';
+  if ($('prestasiSantri')) $('prestasiSantri').value = namaSantri || '';
+  if ($('prestasiKelas')) $('prestasiKelas').value = kelasSantri || '';
+  if ($('prestasiTanggal') && p.tanggal_pelaksanaan) $('prestasiTanggal').value = p.tanggal_pelaksanaan;
+  if ($('prestasiCapaian')) $('prestasiCapaian').value = '';
+
+  $('formTambahPrestasi')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => $('prestasiCapaian')?.focus(), 350);
+  showToast(`Data ${namaSantri} masuk ke Form Prestasi (03.08) — isi capaian juara & unggah sertifikat lalu Simpan!`);
+}
+
+async function salinInfoWALomba(p) {
+  const peserta = p.peserta || [];
+  const daftarSantri = peserta.length > 0
+    ? peserta.map((s, i) => `${i + 1}. ${s.nama_siswa} (${s.kelas || '-'})${s.cabang_tanding ? ` — ${s.cabang_tanding}` : ''}${s.peran === 'Cadangan' ? ' [Cadangan]' : ''}`).join('\n')
+    : '- (belum ada delegasi)';
+
+  const teks = [
+    `*INFO DELEGASI PERLOMBAAN AL-ANDALUS*`,
+    `🏆 *Event:* ${p.nama_lomba}`,
+    `🏢 *Penyelenggara:* ${p.penyelenggara}`,
+    `🎓 *Jenjang:* ${p.jenjang} (${p.tingkat || 'Kabupaten/Kota'})`,
+    p.tanggal_pelaksanaan ? `📅 *Tanggal:* ${formatTanggalSingkatID(p.tanggal_pelaksanaan)}` : '',
+    p.lokasi ? `📍 *Lokasi:* ${p.lokasi} (${p.mode_pelaksanaan || 'Offline'})` : '',
+    `👨‍🏫 *Pelatih/Pendamping:* ${p.pelatih?.nama_lengkap || '-'}`,
+    `📌 *Status:* ${(STATUS_META[p.status]?.label || p.status).toUpperCase()}`,
+    ``,
+    `*Daftar Santri Delegasi (${peserta.length}):*`,
+    daftarSantri
+  ].filter(Boolean).join('\n');
+
+  try {
+    await navigator.clipboard.writeText(teks);
+    showToast('Ringkasan lomba & daftar delegasi disalin untuk WhatsApp!');
+  } catch {
+    prompt('Salin teks WhatsApp berikut:', teks);
+  }
+}
+
+// ============================================================
+// 6. INISIALISASI EVENT LISTENER
+// ============================================================
+export function initPengajuanLombaModule(context) {
+  ctx = context;
+  pasangUIPengajuanLomba();
+
+  const btnTab = $('viewBinaPrestasi')?.querySelector('[data-subtab="subPengajuanLomba"]');
+  btnTab?.addEventListener('click', () => {
+    aktifkanSubTabBinaPrestasi('subPengajuanLomba');
+    muatPengajuanLomba();
+  });
+
+  $('btnMuatPengajuanLomba')?.addEventListener('click', muatPengajuanLomba);
+  $('chkTampilInfoTutup')?.addEventListener('change', (e) => {
+    tampilkanInfoTutup = e.target.checked;
+    renderInfoLomba();
+  });
+
+  $('filterStatusPengajuan')?.addEventListener('change', renderPengajuanLomba);
+  $('filterJenjangPengajuan')?.addEventListener('change', renderPengajuanLomba);
+  $('cariPengajuanLomba')?.addEventListener('input', renderPengajuanLomba);
+
+  $('btnBukaModalInfoLomba')?.addEventListener('click', () => bukaModalInfoLomba(null));
+  $('btnAjukanLombaMandiri')?.addEventListener('click', () => bukaModalPengajuan());
+
+  // Tutup modal Info Lomba
+  const tutupInfo = () => $('modalInfoLomba')?.classList.add('hidden');
+  $('btnTutupModalInfoLomba')?.addEventListener('click', tutupInfo);
+  $('btnBatalInfoLomba')?.addEventListener('click', tutupInfo);
+  $('modalInfoLomba')?.addEventListener('click', (e) => { if (e.target === $('modalInfoLomba')) tutupInfo(); });
+
+  // Submit Info Lomba (Admin)
+  $('formInfoLomba')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('btnSimpanInfoLomba');
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+
+    const id = Number($('infoLombaId').value || 0);
+    const payload = {
+      nama_lomba: $('ilNama').value.trim(),
+      penyelenggara: $('ilPenyelenggara').value.trim(),
+      jenjang: $('ilJenjang').value,
+      tingkat: $('ilTingkat').value,
+      mode_pelaksanaan: $('ilMode').value,
+      kategori_bidang: $('ilBidang').value.trim() || null,
+      lokasi: $('ilLokasi').value.trim() || null,
+      tanggal_deadline: $('ilDeadline').value || null,
+      tanggal_pelaksanaan: $('ilTanggal').value || null,
+      biaya_pendaftaran: Number($('ilBiaya').value || 0),
+      link_juknis: $('ilLink').value.trim() || null,
+      deskripsi: $('ilDeskripsi').value.trim() || null
+    };
+
+    try {
+      if (id) {
+        const { error } = await supabase.from('info_lomba').update(payload).eq('id', id);
+        if (error) throw error;
+        showToast('Info lomba berhasil diperbarui!');
+      } else {
+        const { error } = await supabase.from('info_lomba').insert([{ ...payload, created_by: ctx.profile.id }]);
+        if (error) throw error;
+        showToast('Info lomba berhasil dipublikasikan ke seluruh pelatih!');
+      }
+      tutupInfo();
+      await muatPengajuanLomba();
+    } catch (err) {
+      alert('Gagal menyimpan info lomba: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Simpan & Publikasikan';
+    }
+  });
+
+  // Aksi pada kartu Papan Info Lomba
+  $('gridInfoLomba')?.addEventListener('click', async (e) => {
+    const btnAjukan = e.target.closest('.btn-ajukan-dari-info');
+    if (btnAjukan) {
+      const item = cachedInfoLomba.find((x) => x.id === Number(btnAjukan.dataset.id));
+      if (item) await bukaModalPengajuan({ infoItem: item });
+      return;
+    }
+
+    const btnEdit = e.target.closest('.btn-edit-info-lomba');
+    if (btnEdit) {
+      const item = cachedInfoLomba.find((x) => x.id === Number(btnEdit.dataset.id));
+      if (item) bukaModalInfoLomba(item);
+      return;
+    }
+
+    const btnToggle = e.target.closest('.btn-toggle-info-lomba');
+    if (btnToggle) {
+      const item = cachedInfoLomba.find((x) => x.id === Number(btnToggle.dataset.id));
+      if (!item) return;
+      const statusBaru = item.status === 'dibuka' ? 'ditutup' : 'dibuka';
+      const { error } = await supabase.from('info_lomba').update({ status: statusBaru }).eq('id', item.id);
+      if (error) return alert(error.message);
+      showToast(statusBaru === 'dibuka' ? 'Info lomba dibuka kembali.' : 'Info lomba ditutup.');
+      await muatPengajuanLomba();
+      return;
+    }
+
+    const btnHapus = e.target.closest('.btn-hapus-info-lomba');
+    if (btnHapus) {
+      if (!confirm('Hapus info lomba ini dari papan informasi?')) return;
+      const { error } = await supabase.from('info_lomba').delete().eq('id', Number(btnHapus.dataset.id));
+      if (error) return alert(error.message);
+      showToast('Info lomba dihapus.');
+      await muatPengajuanLomba();
+    }
+  });
+
+  // Tutup modal Pengajuan Lomba
+  const tutupPeng = () => $('modalPengajuanLomba')?.classList.add('hidden');
+  $('btnTutupModalPengajuan')?.addEventListener('click', tutupPeng);
+  $('btnBatalPengajuan')?.addEventListener('click', tutupPeng);
+  $('modalPengajuanLomba')?.addEventListener('click', (e) => { if (e.target === $('modalPengajuanLomba')) tutupPeng(); });
+
+  // Interaksi filter & tambah delegasi santri di dalam Modal Pengajuan
+  $('plEkskul')?.addEventListener('change', () => {
+    const eid = Number($('plEkskul').value || 0);
+    const eks = cachedEkskulList.find((x) => Number(x.id) === eid);
+    if (eks && (eks.jenjang === 'SMP' || eks.jenjang === 'SMA')) {
+      $('plJenjang').value = eks.jenjang;
+    }
+    if (eid) $('plSumberSiswa').value = 'ekskul';
+    renderDropdownSiswaDelegasi();
+  });
+  $('plSumberSiswa')?.addEventListener('change', renderDropdownSiswaDelegasi);
+  $('plCariSiswa')?.addEventListener('input', renderDropdownSiswaDelegasi);
+  $('plFilterKelasSiswa')?.addEventListener('change', renderDropdownSiswaDelegasi);
+  $('plTanggal')?.addEventListener('change', renderTabelDraftDelegasi);
+
+  $('btnTambahDelegasi')?.addEventListener('click', () => {
+    const siswaId = Number($('plPilihSiswa').value || 0);
+    if (!siswaId) return showToast('Pilih santri terlebih dahulu.');
+    const siswa = cachedSiswaAll.find((s) => Number(s.id) === siswaId);
+    if (!siswa) return;
+
+    draftPeserta.push({
+      siswa_id: siswa.id,
+      nama_siswa: siswa.nama_siswa,
+      kelas: siswa.kelas || '',
+      cabang_tanding: $('plCabangTanding').value.trim(),
+      peran: $('plPeranSiswa').value || 'Inti'
+    });
+
+    $('plCabangTanding').value = '';
+    $('plCariSiswa').value = '';
+    renderDropdownSiswaDelegasi();
+    renderTabelDraftDelegasi();
+  });
+
+  $('plTabelDelegasiBody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn-hapus-draft-delegasi');
+    if (!btn) return;
+    draftPeserta.splice(Number(btn.dataset.idx), 1);
+    renderDropdownSiswaDelegasi();
+    renderTabelDraftDelegasi();
+  });
+
+  // Submit Form Pengajuan Lomba & Delegasi
+  $('formPengajuanLomba')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (draftPeserta.length === 0) {
+      if (!confirm('Daftar santri delegasi masih kosong. Tetap kirim pengajuan lomba ini?')) return;
+    }
+
+    const btn = $('btnSimpanPengajuan');
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan pengajuan...';
+
+    const editId = Number($('plEditId').value || 0);
+    const infoId = Number($('plInfoLombaId').value || 0) || null;
+    const ekskulId = Number($('plEkskul').value || 0) || null;
+
+    const payload = {
+      info_lomba_id: infoId,
+      ekskul_id: ekskulId,
+      nama_lomba: $('plNama').value.trim(),
+      penyelenggara: $('plPenyelenggara').value.trim(),
+      jenjang: $('plJenjang').value,
+      tingkat: $('plTingkat').value,
+      mode_pelaksanaan: $('plMode').value,
+      lokasi: $('plLokasi').value.trim() || null,
+      tanggal_deadline: $('plDeadline').value || null,
+      tanggal_pelaksanaan: $('plTanggal').value || null,
+      link_juknis: $('plLink').value.trim() || null,
+      estimasi_biaya: Number($('plBiaya').value || 0),
+      catatan_pelatih: $('plCatatanPelatih').value.trim() || null,
+      updated_at: new Date().toISOString()
+    };
+
+    try {
+      let pengajuanId = editId;
+      if (editId) {
+        if (!isAdmin()) payload.status = 'diajukan';
+        const { error } = await supabase.from('pengajuan_lomba').update(payload).eq('id', editId);
+        if (error) throw error;
+      } else {
+        const { data: baru, error } = await supabase
+          .from('pengajuan_lomba')
+          .insert([{
+            ...payload,
+            pelatih_id: ctx.profile.id,
+            status: isAdmin() ? 'disetujui' : 'diajukan'
+          }])
+          .select('id')
+          .single();
+        if (error) throw error;
+        pengajuanId = baru.id;
+      }
+
+      // Sinkronkan daftar peserta delegasi
+      const { error: errDel } = await supabase
+        .from('pengajuan_lomba_peserta')
+        .delete()
+        .eq('pengajuan_id', pengajuanId);
+      if (errDel) throw errDel;
+
+      if (draftPeserta.length > 0) {
+        const rows = draftPeserta.map((d) => ({
+          pengajuan_id: pengajuanId,
+          siswa_id: d.siswa_id || null,
+          nama_siswa: d.nama_siswa,
+          kelas: d.kelas || null,
+          cabang_tanding: d.cabang_tanding || null,
+          peran: d.peran || 'Inti'
+        }));
+        const { error: errIns } = await supabase.from('pengajuan_lomba_peserta').insert(rows);
+        if (errIns) throw errIns;
+      }
+
+      tutupPeng();
+      showToast(editId ? 'Pengajuan lomba berhasil diperbarui!' : 'Pengajuan lomba & delegasi santri berhasil dikirim!');
+      await muatPengajuanLomba();
+      ctx.onDataChanged?.();
+    } catch (err) {
+      alert('Gagal menyimpan pengajuan: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🚀 Kirim Pengajuan';
+    }
+  });
+
+  // Aksi pada daftar Pengajuan Lomba
+  $('listPengajuanLomba')?.addEventListener('click', async (e) => {
+    const btnWA = e.target.closest('.btn-salin-wa-lomba');
+    if (btnWA) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnWA.dataset.id));
+      if (p) await salinInfoWALomba(p);
+      return;
+    }
+
+    const btnEdit = e.target.closest('.btn-edit-pengajuan');
+    if (btnEdit) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnEdit.dataset.id));
+      if (p) await bukaModalPengajuan({ editItem: p });
+      return;
+    }
+
+    const btnReview = e.target.closest('.btn-review-pengajuan');
+    if (btnReview) {
+      const id = Number(btnReview.dataset.id);
+      const aksi = btnReview.dataset.aksi;
+      const p = cachedPengajuan.find((x) => x.id === id);
+      if (!p) return;
+
+      let catatan = p.catatan_admin || '';
+      if (aksi === 'revisi' || aksi === 'ditolak') {
+        const promptText = aksi === 'revisi'
+          ? 'Tulis catatan perbaikan untuk pelatih (wajib diisi):'
+          : 'Tulis alasan penolakan (opsional):';
+        const input = prompt(promptText, catatan);
+        if (input === null) return;
+        if (aksi === 'revisi' && !input.trim()) return alert('Catatan revisi wajib diisi agar pelatih tahu bagian yang perlu diperbaiki.');
+        catatan = input.trim();
+      } else if (aksi === 'disetujui') {
+        const input = prompt('Tambahkan catatan ACC (opsional, biarkan kosong jika tidak perlu):', catatan);
+        if (input === null) return;
+        catatan = input.trim();
+      }
+
+      const { error } = await supabase
+        .from('pengajuan_lomba')
+        .update({
+          status: aksi,
+          catatan_admin: catatan || null,
+          reviewed_by: ctx.profile.id,
+          reviewed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', id);
+
+      if (error) return alert('Gagal memperbarui status: ' + error.message);
+      showToast(`Status pengajuan "${p.nama_lomba}" diubah menjadi ${STATUS_META[aksi]?.label || aksi}.`);
+      await muatPengajuanLomba();
+      return;
+    }
+
+    const btnKe0307 = e.target.closest('.btn-ke-program-lomba');
+    if (btnKe0307) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnKe0307.dataset.id));
+      if (p) isiFormProgramLomba0307(p);
+      return;
+    }
+
+    const btnCatat0308 = e.target.closest('.btn-catat-prestasi-santri');
+    if (btnCatat0308) {
+      const p = cachedPengajuan.find((x) => x.id === Number(btnCatat0308.dataset.pengajuanId));
+      if (p) isiFormDaftarPrestasi0308(p, btnCatat0308.dataset.namaSantri, btnCatat0308.dataset.kelasSantri);
+      return;
+    }
+
+    const btnHapus = e.target.closest('.btn-hapus-pengajuan');
+    if (btnHapus) {
+      if (!confirm('Hapus pengajuan lomba beserta daftar delegasinya?')) return;
+      const { error } = await supabase.from('pengajuan_lomba').delete().eq('id', Number(btnHapus.dataset.id));
+      if (error) return alert(error.message);
+      showToast('Pengajuan lomba dihapus.');
+      await muatPengajuanLomba();
+    }
+  });
+}
